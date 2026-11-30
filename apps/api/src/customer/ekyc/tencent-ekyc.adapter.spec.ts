@@ -54,11 +54,12 @@ describe('TencentEkycAdapter', () => {
 });
 
 describe('providerProblem', () => {
-  it('adds the Tencent error code (not its message) only in demo mode', () => {
-    const e = new TencentEkycError('AuthFailure.SignatureFailure', 'secret-looking detail');
-    expect((providerProblem(e, true) as Error).message).toMatch(/\(Tencent: AuthFailure\.SignatureFailure\)$/);
-    expect((providerProblem(e, true) as Error).message).not.toContain('secret-looking');
+  it('adds the Tencent error code and a short message only in demo mode', () => {
+    const e = new TencentEkycError('InvalidParameterValue', 'IDCardType is required');
+    expect((providerProblem(e, true) as Error).message).toMatch(/\(Tencent: InvalidParameterValue: IDCardType is required\)$/);
+    expect((providerProblem(new TencentEkycError('X', 'y'.repeat(500)), true) as Error).message.length).toBeLessThan(330);
     expect((providerProblem(e, false) as Error).message).not.toContain('Tencent');
+    expect((providerProblem(e, false) as Error).message).not.toContain('IDCardType');
     expect((providerProblem(new ProviderUnavailableError('ekyc', 'timeout'), true) as Error).message).toContain('(ekyc timeout)');
   });
 });

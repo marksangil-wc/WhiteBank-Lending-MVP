@@ -96,5 +96,5 @@ export class TencentEkycAdapter implements IdentityVerificationPort {
 
 /** A request Tencent rejected (bad credentials, expired token, invalid parameter). */
 export class TencentEkycError extends Error {
-  constructor(public readonly code: string, message: string) { super(`Tencent eKYC: ${code} — ${message}`); }
+  constructor(public readonly code: string, public readonly detail: string) { super(`Tencent eKYC: ${code} — ${detail}`); }
 }

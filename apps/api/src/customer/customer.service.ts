@@ -253,11 +253,13 @@ function identityView(c: IdentityCheck) {
 const EKYC_UNAVAILABLE = 'Identity verification is unavailable right now. Please try again in a few minutes.';
 
 /**
- * Provider down or rejecting the request: tell the borrower to try again. In demo mode the provider's error code
- * (never its message, which can echo request details) is appended so a sandbox integration can be diagnosed.
+ * Provider down or rejecting the request: tell the borrower to try again. In demo mode the provider's error code and
+ * a short part of its message are appended so a sandbox integration can be diagnosed; outside demo mode, neither.
  */
 export function providerProblem(e: unknown, demo = isDemoMode()) {
-  if (e instanceof TencentEkycError) return new ServiceUnavailableException(demo ? `${EKYC_UNAVAILABLE} (Tencent: ${e.code})` : EKYC_UNAVAILABLE);
+  if (e instanceof TencentEkycError) {
+    return new ServiceUnavailableException(demo ? `${EKYC_UNAVAILABLE} (Tencent: ${e.code}: ${e.detail.slice(0, 200)})` : EKYC_UNAVAILABLE);
+  }
   if (e instanceof ProviderUnavailableError) return new ServiceUnavailableException(demo ? `${EKYC_UNAVAILABLE} (${e.provider} ${e.mode})` : EKYC_UNAVAILABLE);
   return e;
 }

@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
+import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { JwtModule } from '@nestjs/jwt';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ApplicationsController } from './applications/applications.controller';
@@ -11,6 +12,7 @@ import { CatalogController } from './catalog/catalog.controller';
 import { AuthGuard } from './auth/auth.guard';
 import { PostgresConnectionOptions } from 'typeorm/driver/postgres/PostgresConnectionOptions';
 import { AppDataSource } from './db/data-source';
+import { getJwtSecret, throttleLimit } from './config';
 import { User } from './entities';
 import { HealthController } from './health/health.controller';
 import { ReviewController } from './review/review.controller';
@@ -25,10 +27,15 @@ const pgOptions = AppDataSource.options as PostgresConnectionOptions; // data-so
     // Read DATABASE_URL at startup, not at import, so tests can point each suite at its own database.
     TypeOrmModule.forRootAsync({ useFactory: (): PostgresConnectionOptions => ({ ...pgOptions, url: process.env.DATABASE_URL ?? pgOptions.url }) }),
     TypeOrmModule.forFeature([User]),
-    JwtModule.register({ global: true, secret: process.env.JWT_SECRET ?? 'change-me-dev-only', signOptions: { expiresIn: '8h' } }),
+    JwtModule.registerAsync({
+      global: true,
+      useFactory: () => ({ secret: getJwtSecret(), signOptions: { expiresIn: '8h', algorithm: 'HS256' }, verifyOptions: { algorithms: ['HS256'] } }),
+    }),
+    // Per-client request limit per minute (THROTTLE_LIMIT, default 300); sign-in has a tighter limit.
+    ThrottlerModule.forRootAsync({ useFactory: () => [{ ttl: 60_000, limit: throttleLimit() }] }),
     SimulatorsModule,
   ],
   controllers: [AuthController, HealthController, CatalogController, ApplicationsController, ReviewController, BookingController],
-  providers: [{ provide: APP_GUARD, useClass: AuthGuard }, WorkflowService, ApplicationsService, ReviewService, BookingService],
+  providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }, { provide: APP_GUARD, useClass: AuthGuard }, WorkflowService, ApplicationsService, ReviewService, BookingService],
 })
 export class AppModule {}

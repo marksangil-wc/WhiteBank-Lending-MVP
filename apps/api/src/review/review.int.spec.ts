@@ -56,6 +56,16 @@ describe('Review and approval API (integration)', () => {
     expect(ok.body.application.status).toBe('APPROVED');
   });
 
+  it('regression: once escalated, the escalating approver cannot decline it either; the senior approver can', async () => {
+    const { id } = await submitted('Joel Reyes', 200_000, 36);
+    await http().post(`/applications/${id}/recommend`).set(as(officer)).send({ action: 'APPROVE' }).expect(201);
+    await http().post(`/applications/${id}/escalate`).set(as(approver)).send({}).expect(201);
+    const r = await http().post(`/applications/${id}/decide`).set(as(approver)).send({ decision: 'DECLINE' }).expect(403);
+    expect(r.body.error).toBe('AUTHORITY_EXCEEDED');
+    const d = await http().post(`/applications/${id}/decide`).set(as(senior)).send({ decision: 'DECLINE', note: 'Too large' }).expect(201);
+    expect(d.body.application.status).toBe('DECLINED');
+  });
+
   it('refuses escalation of a case within the approver\'s own authority', async () => {
     const { id } = await submitted('Joel Reyes', 100_000, 24);
     await http().post(`/applications/${id}/recommend`).set(as(officer)).send({ action: 'APPROVE' }).expect(201);

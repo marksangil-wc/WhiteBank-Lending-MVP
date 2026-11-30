@@ -3,9 +3,9 @@ services:
     image: postgres:16
     environment:
       POSTGRES_USER: whitebank
-      POSTGRES_PASSWORD: whitebank
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-whitebank}
       POSTGRES_DB: whitebank_lending
-    ports: ["5433:5432"]
+    ports: ["127.0.0.1:5433:5432"] # local only; never publish the DB on a shared host
     volumes: [pgdata:/var/lib/postgresql/data]
 volumes:
   pgdata:

@@ -1,6 +1,6 @@
 import { randomUUID } from 'crypto';
 import request from 'supertest';
-import { Disbursement, LoanAccount, ScheduleLine, SimCoreLoan, SimDisbursement } from '../entities';
+import { Disbursement, LoanAccount, LoanProduct, ScheduleLine, SimCoreLoan, SimDisbursement } from '../entities';
 import { bootHarness, Harness, PHP } from '../test/harness';
 
 describe('Booking and disbursement API (integration)', () => {
@@ -71,6 +71,28 @@ describe('Booking and disbursement API (integration)', () => {
     const b = await confirm(body.id, randomUUID()).expect(201);
     expect(b.body.loanAccount).toMatchObject({ principalCentavos: PHP(120_000), tenorMonths: 36 });
     expect((await http().get(`/applications/${body.id}/reconciliation`).set(as(ops))).body.allOk).toBe(true);
+  });
+
+  it('regression: books the rate the decision used, even if the product rate changed afterwards', async () => {
+    const id = await autoApproved();
+    const product = await h.product();
+    await h.ds.getRepository(LoanProduct).update({ id: product.id }, { annualRateBps: 3600 });
+    try {
+      await http().post(`/applications/${id}/booking/prepare`).set(as(ops)).expect(201);
+      const b = await confirm(id, randomUUID()).expect(201);
+      expect(b.body.loanAccount.annualRateBps).toBe(2400);
+    } finally {
+      await h.ds.getRepository(LoanProduct).update({ id: product.id }, { annualRateBps: 2400 });
+    }
+  });
+
+  it('regression: reconciliation flags a booked tenor that differs from the approval', async () => {
+    const id = await prepared();
+    await confirm(id, randomUUID()).expect(201);
+    await h.ds.getRepository(LoanAccount).update({ applicationId: id }, { tenorMonths: 12 });
+    const rec = await http().get(`/applications/${id}/reconciliation`).set(as(ops)).expect(200);
+    expect(rec.body.allOk).toBe(false);
+    expect(rec.body.checks.find((c: { check: string }) => c.check === 'Booked tenor equals approved tenor').ok).toBe(false);
   });
 
   describe('maker-checker and roles', () => {

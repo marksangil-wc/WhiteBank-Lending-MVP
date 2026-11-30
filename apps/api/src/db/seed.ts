@@ -29,6 +29,13 @@ export async function seed(ds: DataSource) {
       { fullName: 'Ramon Cruz', dateOfBirth: '1985-01-20', monthlyIncomeCentavos: PHP(60_000), employer: 'Delta Trading', employmentMonths: 36, simProfile: 'sanctions-hit' },
       { fullName: 'Liza Navarro', dateOfBirth: '1988-07-30', monthlyIncomeCentavos: PHP(70_000), employer: 'Bayview Clinic', employmentMonths: 48, simProfile: 'high-dti' },
     ];
+    // Every amount a product allows must be approvable by someone, or escalated cases could only be declined.
+    const approvers = await m.find(User, { where: { role: 'APPROVER' } });
+    const top = approvers.reduce((max, u) => (u.authorityLimitCentavos && BigInt(u.authorityLimitCentavos) > max ? BigInt(u.authorityLimitCentavos) : max), 0n);
+    for (const p of await m.find(LoanProduct)) {
+      if (BigInt(p.maxAmountCentavos) > top) throw new Error(`No approver can approve the ${p.code} maximum; raise an authority limit`);
+    }
+
     for (const a of applicants) {
       const existing = await m.findOne(Applicant, { where: { fullName: a.fullName! } });
       if (!existing) await m.save(Applicant, a);

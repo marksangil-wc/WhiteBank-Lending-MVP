@@ -34,7 +34,7 @@ export class ApplicationsService {
       const app = await m.save(Application, m.create(Application, {
         reference: `WB-${randomBytes(4).toString('hex').toUpperCase()}`,
         applicant, product, amountCentavos: dto.amountCentavos, tenorMonths: dto.tenorMonths,
-        purpose: dto.purpose.trim(), status: 'DRAFT', createdBy: { id: user.id } as User,
+        purpose: dto.purpose, status: 'DRAFT', createdBy: { id: user.id } as User,
       }));
       await this.workflow.log(m, app.id, user, 'APPLICATION_CREATED', null, 'DRAFT', { amountCentavos: dto.amountCentavos, tenorMonths: dto.tenorMonths });
       return app;

@@ -1,10 +1,11 @@
-import { INestApplication, ValidationPipe } from '@nestjs/common';
+import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { randomBytes } from 'crypto';
 import { Client } from 'pg';
 import { DataSource } from 'typeorm';
 import { AppModule } from '../app.module';
+import { configureApp } from '../bootstrap';
 import { seed } from '../db/seed';
 import { Applicant, LoanProduct } from '../entities';
 import { SimulationControl } from '../simulators/simulation-control.service';
@@ -34,7 +35,7 @@ export async function bootHarness(): Promise<Harness> {
   process.env.DATABASE_URL = await createSuiteDatabase();
   const mod = await Test.createTestingModule({ imports: [AppModule] }).compile();
   const app = mod.createNestApplication();
-  app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
+  configureApp(app);
   await app.init();
   const ds = app.get(DataSource);
   await ds.runMigrations();

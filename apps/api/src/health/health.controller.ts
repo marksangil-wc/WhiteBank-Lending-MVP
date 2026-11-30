@@ -1,7 +1,8 @@
-import { Body, Controller, Get, Put } from '@nestjs/common';
+import { Body, Controller, Get, NotFoundException, Put } from '@nestjs/common';
+import { isDemoMode } from '../config';
 import { IsIn } from 'class-validator';
 import type { SimulationMode } from '@whitebank/contracts';
-import { Public } from '../auth/roles.decorator';
+import { Public, Roles } from '../auth/roles.decorator';
 import { ProviderName, SimulationControl } from '../simulators/simulation-control.service';
 
 class SetModeDto {
@@ -13,7 +14,11 @@ class SetModeDto {
 export class HealthController {
   constructor(private readonly sim: SimulationControl) {}
   @Public() @Get('health') health() { return { status: 'ok' }; }
-  /** Demo-only control panel for simulated providers. */
-  @Get('simulation') modes() { return this.sim.all(); }
-  @Put('simulation') set(@Body() dto: SetModeDto) { this.sim.set(dto.provider, dto.mode); return this.sim.all(); }
+  /** Demo-only control panel for simulated providers. Readable by staff; only operations can flip it; gone when DEMO_MODE=false. */
+  @Get('simulation') modes() { assertDemo(); return this.sim.all(); }
+  @Roles('LOAN_OPERATIONS') @Put('simulation') set(@Body() dto: SetModeDto) { assertDemo(); this.sim.set(dto.provider, dto.mode); return this.sim.all(); }
+}
+
+function assertDemo() {
+  if (!isDemoMode()) throw new NotFoundException();
 }

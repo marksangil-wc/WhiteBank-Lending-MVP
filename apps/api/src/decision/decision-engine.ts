@@ -103,7 +103,7 @@ export function decide(input: DecisionInputs): DecisionResult {
 
     dti = income.isZero() ? new Decimal(1) : new Decimal(b.monthlyDebtCentavos).plus(instalment.toString()).div(income);
     const dtiOk = dti.lte(DTI_CAP);
-    rules.push({ code: 'DTI', name: 'Debt-to-income cap 40%', outcome: dtiOk ? 'PASS' : 'FAIL', detail: `DTI ${dti.mul(100).toFixed(1)}% incl. new instalment` });
+    rules.push({ code: 'DTI', name: 'Debt-to-income cap 40%', outcome: dtiOk ? 'PASS' : 'FAIL', detail: `DTI ${dti.mul(100).toDecimalPlaces(2, Decimal.ROUND_UP).toFixed(2)}% incl. new instalment` });
     if (!dtiOk) knockouts.push('DTI_ABOVE_CAP');
 
     const thin = b.tradelines < THIN_FILE_TRADELINES;

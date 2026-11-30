@@ -33,7 +33,7 @@ export class BookingService {
       if (!['AUTO_APPROVED', 'APPROVED'].includes(app.status)) throw new ConflictException(`Case is ${app.status}; only approved cases can be booked`);
       const terms = await this.approvedTerms(m, app);
       const req = await m.save(BookingRequest, m.create(BookingRequest, {
-        applicationId: id, ...terms, annualRateBps: app.product.annualRateBps,
+        applicationId: id, ...terms, annualRateBps: await this.decidedRateBps(m, id),
         firstDueDate: firstDueDateFor(today), destinationAccount: `SIM-CASA-${app.applicant.id.slice(0, 8).toUpperCase()}`,
         preparedBy: { id: user.id } as User,
       }));
@@ -176,6 +176,11 @@ export class BookingService {
     if (account) {
       const terms = await this.approvedTerms(this.ds.manager, app);
       checks.push({ check: 'Booked principal equals approved amount', ok: terms.principalCentavos === account.principalCentavos, detail: `${account.principalCentavos} vs ${terms.principalCentavos}` });
+      checks.push({ check: 'Booked tenor equals approved tenor', ok: terms.tenorMonths === account.tenorMonths, detail: `${account.tenorMonths} vs ${terms.tenorMonths} months` });
+      const rate = await this.decidedRateBps(this.ds.manager, id);
+      checks.push({ check: 'Booked rate equals the rate the decision used', ok: rate === account.annualRateBps, detail: `${account.annualRateBps} vs ${rate} bps` });
+      const req = await this.ds.getRepository(BookingRequest).findOne({ where: { applicationId: id } });
+      checks.push({ check: 'Loan account matches the prepared booking', ok: !!req && req.principalCentavos === account.principalCentavos && req.tenorMonths === account.tenorMonths && req.annualRateBps === account.annualRateBps, detail: req ? 'principal, tenor, rate' : 'no booking request' });
       const lines = await this.ds.getRepository(ScheduleLine).find({ where: { loanAccount: { id: account.id } } });
       const sp = lines.reduce((a, l) => a + BigInt(l.principalCentavos), 0n);
       const si = lines.reduce((a, l) => a + BigInt(l.interestCentavos), 0n);
@@ -196,6 +201,14 @@ export class BookingService {
     }
     const a = await m.findOneOrFail(Approval, { where: { application: { id: app.id }, decision: 'APPROVED' }, order: { createdAt: 'DESC' } });
     return { principalCentavos: a.approvedAmountCentavos, tenorMonths: a.approvedTenorMonths };
+  }
+
+  /** The rate the automated decision (and its DTI check) was based on, from the stored decision inputs. */
+  private async decidedRateBps(m: EntityManager, id: string): Promise<number> {
+    const d = await m.findOneOrFail(DecisionRecord, { where: { application: { id } }, order: { createdAt: 'DESC' } });
+    const bps = (d.inputs as { annualRateBps?: unknown }).annualRateBps;
+    if (typeof bps !== 'number' || !Number.isInteger(bps)) throw new ConflictException('Decision record has no rate; cannot book');
+    return bps;
   }
 
   private async replayBooking(id: string, key: string) {

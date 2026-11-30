@@ -52,7 +52,9 @@ export class ReviewService {
 
       const amount = rec.action === 'COUNTER_OFFER' ? rec.counterAmountCentavos! : app.amountCentavos;
       const tenor = rec.action === 'COUNTER_OFFER' ? rec.counterTenorMonths! : app.tenorMonths;
-      if (dto.decision === 'APPROVE') {
+      // Approving always needs authority. Once escalated, deciding either way does: otherwise the approver who
+      // escalated (or any lower approver) could decline before the senior approver acts.
+      if (dto.decision === 'APPROVE' || app.status === 'ESCALATED') {
         const approver = await m.findOneByOrFail(User, { id: user.id });
         assertWithinAuthority(BigInt(amount), approver.authorityLimitCentavos);
       }

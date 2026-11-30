@@ -45,7 +45,7 @@ withdrawal and expiry (WF-012, the statuses exist but no endpoint), a separate K
 | A3 | **Authority** applies to the amount being approved: the counter-offer if any, else the requested amount. Declining needs no limit. Seeded limits: Ana ₱150k, Sam ₱500k. |
 | A4 | **Two-person booking**: one operations user prepares (fixes terms, first due date, payout account), another confirms. Disbursement needs one operations user because amount and account were fixed and checked at booking. |
 | A5 | **A provider outage at submit refers the case** (`BUREAU_UNAVAILABLE` / `AML_UNAVAILABLE`); it never auto-declines. |
-| A6 | **Booked terms**: auto-approved → requested amount and tenor; referred → latest approval's terms. No fees; disbursed amount = principal. First due date one month after prepare; due day capped at 28. |
+| A6 | **Booked terms**: auto-approved → requested amount and tenor; referred → latest approval's terms; the rate is the one the decision used (from the decision record), not today's product rate. No fees; disbursed amount = principal. First due date one month after prepare; due day capped at 28. |
 | A7 | **Demo sign-in** (pick a seeded user, no password) is acceptable for a challenge MVP; the PRD reuses WhiteBank backoffice SSO in production. |
 
 ---
@@ -162,7 +162,7 @@ state) and writes an `ActivityEvent` with actor, from, to, time and payload in t
 
 | Control | Where it is enforced | Test |
 |---|---|---|
-| Signed-in user | Global `AuthGuard` (JWT); every route except sign-in and health | `auth.guard.spec.ts`, 401 tests |
+| Signed-in user | Global `AuthGuard`: HS256 JWT with a required 32+ char secret (no fallback); the token carries only the user id and the role is re-read from the DB each request | `auth.guard.spec.ts`, `config.spec.ts`, `security.int.spec.ts` |
 | Role per action | `@Roles(...)` on each route; plus the role list on each state transition | 403 tests: officer approve, approver recommend, ops recommend/approve, officer/approver create, approver submit, officer/approver book |
 | Case visibility | `ApplicationsService.getVisible`: status set per role; out-of-role cases return **404** so their existence is not leaked. Loan officers share one team queue (as in the prototype) | `applications.int.spec.ts` |
 | Maker-checker: approval | `assertMakerChecker(preparedBy, decider)` in `ReviewService.decide` | `review-rules.spec.ts` |
@@ -172,6 +172,10 @@ state) and writes an `ActivityEvent` with actor, from, to, time and payload in t
 | Overrides | `review-rules.ts`: reason required; sanctions/age declines can never end in an approval, checked at recommendation **and** at the approver's decision | unit + integration (regression for the decline-recommendation path) |
 | Input | `ValidationPipe` (whitelist, forbid unknown fields); centavos as digit strings; product limits re-checked server-side | 400 tests |
 | Concurrency | `SELECT … FOR UPDATE` on the case row + status re-check + unique constraints | concurrent submit, approve, confirm tests |
+| Escalated cases | only an approver whose limit covers the amount may decide (approve **or** decline) | `review.int.spec.ts` |
+| Applicant data | `GET /applicants` loan officers only, picker fields only | `security.int.spec.ts` |
+| Abuse and exposure | helmet headers; rate limit (sign-in 20/min); Swagger off in production; DB bound to localhost; `pnpm audit` clean | `security.int.spec.ts` |
+| Demo-only features | passwordless sign-in and `PUT /simulation` (ops only) exist only while `DEMO_MODE` is not `false` | `security.int.spec.ts` |
 
 The UI hides actions a role cannot take, but nothing depends on that: every rule above holds against the raw API.
 
@@ -222,15 +226,19 @@ in shadow mode first (PRD AIS-006).
 ## 7. Limitations and next steps
 
 **Known limitations**
-- Demo sign-in has no password or MFA; `PUT /simulation` is open to any signed-in user and its switches are
-  in memory (reset on restart, shared by all users). Both are demo controls, not production features.
+- Demo sign-in has no password or MFA, and `GET /auth/demo-users` lists staff to anyone: a demo-mode deployment
+  is effectively public (synthetic data only, keep it behind a VPN or allowlist). `PUT /simulation` (ops only)
+  switches are in memory and shared by all users. Both disappear with `DEMO_MODE=false`.
+- The token is kept in browser storage, so an XSS bug would expose it (none found; React escapes output).
+  Production should use an httpOnly SameSite cookie with CSRF protection and a CSP.
+- No token revocation beyond the per-request role check; tokens last 8 hours.
 - Provider calls run outside the DB transaction: two simultaneous submits may screen twice (only one
   decision is stored).
 - Thresholds, product and limits live in code and seed data; no configuration UI, versioning or maker-checker on config.
 - No withdrawal, expiry, notifications, documents, e-signature or offer acceptance.
 - Simulated providers are deterministic fixtures keyed by applicant; real providers will be slower, flakier and
   return messier data.
-- Single tenant, no rate limiting, no field-level encryption of personal data.
+- Single tenant, no field-level encryption of personal data.
 - Large overrides do not require a second approver (PRD §8).
 - Loan officers share one queue and can act on each other's cases; there is no case assignment (PRD WF-002).
 
@@ -245,6 +253,6 @@ in shadow mode first (PRD AIS-006).
 
 ## Appendix: how to verify
 
-- `pnpm test`: 101 API tests (unit + integration against a real embedded PostgreSQL) and 17 web tests.
+- `pnpm test`: 122 API tests (unit + integration against a real embedded PostgreSQL) and 17 web tests.
 - Rule-to-test map: section 5. Demo script: `README.md`.
 - `GET /applications/:id/reconciliation` cross-checks status, decision, approval, loan account, schedule and payout.

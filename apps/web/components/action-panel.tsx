@@ -34,7 +34,9 @@ export function ActionPanel({ detail, user, onChange }: { detail: CaseDetail; us
     const tenor = rec?.action === 'COUNTER_OFFER' ? rec.counterTenorMonths! : a.tenorMonths;
     // Same rule as the server: no limit means no approval authority.
     const over = user.authorityLimitCentavos === null || BigInt(amount) > BigInt(user.authorityLimitCentavos);
-    content = <DecideForm amount={amount} tenor={tenor} limit={user.authorityLimitCentavos} overLimit={over} canEscalate={a.status === 'RECOMMENDED'} recDecline={rec?.action === 'DECLINE'}
+    content = a.status === 'ESCALATED' && over
+      ? <Alert tone="info">Escalated above your authority of {peso(user.authorityLimitCentavos)}. An approver whose limit covers {peso(amount)} must decide it.</Alert>
+      : <DecideForm amount={amount} tenor={tenor} limit={user.authorityLimitCentavos} overLimit={over} canEscalate={a.status === 'RECOMMENDED'} recDecline={rec?.action === 'DECLINE'}
       onDecide={(body) => setPending({
         title: body.decision === 'APPROVE' ? `Approve ${peso(amount)}?` : 'Decline this application?',
         body: body.decision === 'APPROVE' ? <>You approve <b>{peso(amount)}</b> over <b>{tenor} months</b>. This is recorded under your name.</> : 'The application is declined and the case closes.',

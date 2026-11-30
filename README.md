@@ -13,7 +13,7 @@ NestJS 11 + TypeORM + PostgreSQL (`apps/api`), Next.js 16 + React 19 + Tailwind 
 
 ## Run locally
 ```bash
-cp .env.example .env
+cp .env.example .env   # then set JWT_SECRET: openssl rand -hex 32 (the API won't start without it)
 pnpm install
 pnpm db:up          # Docker Postgres on :5433 …
 # or: pnpm db:local # … same URL, embedded Postgres, no Docker (leave it running)
@@ -28,9 +28,9 @@ Open http://localhost:3000, pick a seeded user (demo sign-in, no passwords).
 2. **F2** – Lea Officer: Joel Reyes, ₱200,000 / 36 months → referred (thin file). Recommend a counter-offer
    of ₱120,000 / 36. Ana Approver (₱150k limit): Approve. Then book as in F1.
 3. **Authority limit** – recommend Joel at ₱200,000: Ana is blocked and escalates; Sam Senior Approver approves.
-4. **Failure** – *Simulated services* → core banking `timeout`. Olive confirms → warning, nothing duplicated.
+4. **Failure** – as an operations user, *Simulated services* → core banking `timeout`. Olive confirms → warning, nothing duplicated.
    Set core back to `ok`, press Confirm again → booked with the same core loan. Case history shows both.
-5. **Bureau outage** – set bureau `outage`, submit Maria → referred with `BUREAU_UNAVAILABLE`, not declined.
+5. **Bureau outage** – an operations user sets bureau `outage`; Lea submits Maria → referred with `BUREAU_UNAVAILABLE`, not declined.
 6. **Auto-decline** – submit Ramon Cruz, ₱50,000 / 12 months → auto-declined `SANCTIONS_MATCH`; no override or
    approval can reverse it (422).
 
@@ -51,7 +51,16 @@ Integration tests boot the real Nest app over HTTP against a throwaway PostgreSQ
 | Prepare / confirm booking | `POST /applications/:id/booking/prepare`, `/booking/confirm` (Idempotency-Key) | Loan operations (two users) |
 | Disburse | `POST /applications/:id/disburse` (Idempotency-Key) | Loan operations |
 | Case, history, checks | `GET /applications/:id`, `/loan-account`, `/reconciliation`, `/decisions/:id/reproduce` | Any role that can see the case |
-| Simulated failures | `PUT /simulation` `{ provider, mode }` | Any signed-in user (demo only) |
+| Simulated failures | `PUT /simulation` `{ provider, mode }` | Loan operations (demo mode only) |
+
+## Security settings
+- `JWT_SECRET` is required (32+ random characters); there is no fallback. Tokens carry only the user id; the role
+  is re-read from the database on every request.
+- `DEMO_MODE=true` enables passwordless demo sign-in and the provider failure switches. Set `DEMO_MODE=false`
+  anywhere that isn't a demo; both then return 404. Treat a demo-mode deployment as public: synthetic data only.
+- Helmet security headers, a per-client rate limit (`THROTTLE_LIMIT`, default 300/min; demo sign-in 20/min), and
+  Swagger only when `NODE_ENV` is not `production`.
+- Docker Postgres listens on `127.0.0.1` only; set `POSTGRES_PASSWORD` to change the default.
 
 ## Money
 All amounts are integer centavos (`bigint`). Rounding and duplicate protection are documented in

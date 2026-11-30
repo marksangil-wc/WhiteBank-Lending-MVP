@@ -1,5 +1,8 @@
 import 'reflect-metadata';
 import { DataSource } from 'typeorm';
+import { loadEnv } from '../config';
+
+loadEnv();
 import { ENTITIES } from '../entities';
 
 export const AppDataSource = new DataSource({

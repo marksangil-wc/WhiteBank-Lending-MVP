@@ -48,6 +48,13 @@ describe('Applications API (integration)', () => {
       expect(JSON.stringify(r.body.message)).toMatch(/applicantId|purpose|tenorMonths/);
     });
 
+    it('regression: rejects a purpose of only spaces', async () => {
+      const [a, p] = await Promise.all([h.applicant('Maria Santos'), h.product()]);
+      const r = await http().post('/applications').set('Authorization', `Bearer ${officer}`)
+        .send({ applicantId: a.id, productId: p.id, amountCentavos: PHP(150_000), tenorMonths: 24, purpose: '    ' }).expect(400);
+      expect(JSON.stringify(r.body.message)).toMatch(/purpose is required/);
+    });
+
     it('rejects fractional or negative centavo amounts', async () => {
       const [a, p] = await Promise.all([h.applicant('Maria Santos'), h.product()]);
       for (const amountCentavos of ['150000.5', '-100', '1e7']) {

@@ -1,5 +1,6 @@
 import { BadRequestException, ForbiddenException, UnprocessableEntityException } from '@nestjs/common';
 import type { DecisionRecord, Recommendation } from '../entities';
+import { HARD_DECLINES } from '../decision/decision-engine';
 
 /** Codes an officer or approver must pick when going against the automated outcome or the recommendation. */
 export const OVERRIDE_REASONS: Record<string, string> = {
@@ -11,7 +12,7 @@ export const OVERRIDE_REASONS: Record<string, string> = {
 };
 
 /** Hard policy rules. A human cannot override these (PRD §8: policy rules run first and are final). */
-export const NON_OVERRIDABLE = new Set(['SANCTIONS_MATCH', 'AGE_OUT_OF_RANGE']);
+export const NON_OVERRIDABLE = HARD_DECLINES;
 
 export type RecAction = 'APPROVE' | 'DECLINE' | 'COUNTER_OFFER';
 

@@ -32,7 +32,7 @@ describe('AML escalation to Compliance — PRD F6 (integration)', () => {
   });
 
   it('no escalation for a decline without a sanctions hit', async () => {
-    const id = await create('Liza Navarro', 300_000, 36);
+    const id = await create('Bea Ramirez', 300_000, 36);
     expect((await http().get(`/applications/${id}`).set(as(compliance))).body.escalation).toBeNull();
   });
 

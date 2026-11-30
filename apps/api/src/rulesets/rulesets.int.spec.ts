@@ -1,0 +1,101 @@
+import request from 'supertest';
+import { bootHarness, Harness, PHP } from '../test/harness';
+
+describe('Rule change with maker-checker, shadow mode and kill switch — PRD F8 (integration)', () => {
+  let h: Harness;
+  let risk: string, risk2: string, officer: string;
+  const http = () => request(h.app.getHttpServer());
+  const as = (t: string) => ({ Authorization: `Bearer ${t}` });
+  const v1 = { ageMin: 21, ageMax: 65, dtiCapBps: 4000, thinFileTradelines: 3, approveFrom: 700, referFrom: 600, incomeMismatchBps: 1000 };
+
+  beforeAll(async () => {
+    h = await bootHarness();
+    [risk, risk2, officer] = await Promise.all([h.token('risk@whitebank.test'), h.token('risk2@whitebank.test'), h.token('officer@whitebank.test')]);
+  });
+  afterAll(() => h?.close());
+
+  async function draft(name: string, amount: number, tenor: number) {
+    const [a, p] = await Promise.all([h.applicant(name), h.product()]);
+    const { body } = await http().post('/applications').set(as(officer))
+      .send({ applicantId: a.id, productId: p.id, amountCentavos: PHP(amount), tenorMonths: tenor, purpose: 'Test', consent: true }).expect(201);
+    return body as { id: string; rulesetVersion: string };
+  }
+  const submit = (id: string) => http().post(`/applications/${id}/submit`).set(as(officer)).expect(201).then((r) => r.body);
+
+  it('F8: draft → test harness → submit → second user approves to shadow → live; in-flight drafts keep v1', async () => {
+    // History for the harness: Maria scores 742 and is auto-approved under v1 (approve from 700).
+    await submit((await draft('Maria Santos', 150_000, 24)).id);
+    const inflight = await draft('Maria Santos', 150_000, 24); // created while v1 is live
+    expect(inflight.rulesetVersion).toBe('ruleset-v1');
+
+    // Credit risk tightens the auto-approve band to 760.
+    const d = await http().post('/rulesets').set(as(risk)).send({ ...v1, approveFrom: 760, notes: 'Tighten the auto band' }).expect(201);
+    expect(d.body).toMatchObject({ version: 'ruleset-v2', status: 'DRAFT' });
+
+    await http().post(`/rulesets/${d.body.id}/submit`).set(as(risk)).expect(409); // must test first
+    const t = await http().post(`/rulesets/${d.body.id}/test`).set(as(risk)).expect(201);
+    expect(t.body.total).toBeGreaterThanOrEqual(1);
+    expect(t.body.transitions['AUTO_APPROVE → REFER']).toBeGreaterThanOrEqual(1);
+    await http().post(`/rulesets/${d.body.id}/submit`).set(as(risk)).expect(201);
+
+    const self = await http().post(`/rulesets/${d.body.id}/approve`).set(as(risk)).send({ mode: 'SHADOW' }).expect(403);
+    expect(self.body.message).toMatch(/Maker-checker/);
+    await http().post(`/rulesets/${d.body.id}/approve`).set(as(risk2)).send({ mode: 'SHADOW' }).expect(201);
+
+    // Shadow: the live outcome is unchanged, the shadow outcome is recorded alongside it.
+    const s = await submit((await draft('Maria Santos', 150_000, 24)).id);
+    expect(s.application.status).toBe('AUTO_APPROVED');
+    expect(s.decision).toMatchObject({ outcome: 'AUTO_APPROVE', rulesetVersion: 'ruleset-v1', shadow: { version: 'ruleset-v2', outcome: 'REFER' } });
+    const report = await http().get(`/rulesets/${d.body.id}/shadow-report`).set(as(risk)).expect(200);
+    expect(report.body).toMatchObject({ decisions: 1, disagree: 1, disagreements: { 'AUTO_APPROVE → REFER': 1 } });
+
+    await http().post(`/rulesets/${d.body.id}/approve`).set(as(risk2)).send({ mode: 'LIVE' }).expect(201);
+    const list = await http().get('/rulesets').set(as(risk)).expect(200);
+    expect(list.body.find((r: { version: string }) => r.version === 'ruleset-v1').status).toBe('RETIRED');
+
+    // A new application runs v2 and is referred; the draft created under v1 still decides with v1.
+    const fresh = await draft('Maria Santos', 150_000, 24);
+    expect(fresh.rulesetVersion).toBe('ruleset-v2');
+    const v2 = await submit(fresh.id);
+    expect(v2.decision).toMatchObject({ rulesetVersion: 'ruleset-v2', outcome: 'REFER' });
+    expect(v2.decision.reasonCodes.map((c: { code: string }) => c.code)).toEqual(['SCORE_IN_REFER_BAND']);
+    const old = await submit(inflight.id);
+    expect(old.decision).toMatchObject({ rulesetVersion: 'ruleset-v1', outcome: 'AUTO_APPROVE' });
+
+    // Both reproduce from their own stored thresholds.
+    for (const x of [v2, old]) {
+      const rep = await http().get(`/applications/${x.application.id}/decisions/${x.decision.id}/reproduce`).set(as(officer)).expect(200);
+      expect(rep.body.reproducible).toBe(true);
+    }
+    const events = await http().get('/config-events').set(as(risk)).expect(200);
+    expect(events.body.map((e: { action: string }) => e.action)).toEqual(expect.arrayContaining(['RULESET_DRAFTED', 'RULESET_TESTED', 'RULESET_SUBMITTED', 'RULESET_PUBLISHED_SHADOW', 'RULESET_PUBLISHED_LIVE']));
+
+    // Restore v1 so the kill-switch test below runs on the original policy.
+    const back = await http().post('/rulesets').set(as(risk)).send(v1).expect(201);
+    await http().post(`/rulesets/${back.body.id}/test`).set(as(risk)).expect(201);
+    await http().post(`/rulesets/${back.body.id}/submit`).set(as(risk)).expect(201);
+    await http().post(`/rulesets/${back.body.id}/approve`).set(as(risk2)).send({ mode: 'LIVE' }).expect(201);
+  });
+
+  it('kill switch: every new decision goes to manual review; sanctions still decline', async () => {
+    const p = await h.product();
+    await http().post(`/products/${p.id}/kill-switch`).set(as(risk)).send({ paused: true }).expect(201);
+    try {
+      const maria = await submit((await draft('Maria Santos', 150_000, 24)).id);
+      expect(maria.application.status).toBe('REFERRED');
+      expect(maria.decision.reasonCodes.map((c: { code: string }) => c.code)).toContain('AUTOMATION_PAUSED');
+      const ramon = await submit((await draft('Ramon Cruz', 50_000, 12)).id);
+      expect(ramon.application.status).toBe('AUTO_DECLINED');
+    } finally {
+      await http().post(`/products/${p.id}/kill-switch`).set(as(risk)).send({ paused: false }).expect(201);
+    }
+    expect((await submit((await draft('Maria Santos', 150_000, 24)).id)).application.status).toBe('AUTO_APPROVED');
+  });
+
+  it('rejects invalid thresholds and non-credit-risk users', async () => {
+    await http().post('/rulesets').set(as(risk)).send({ ...v1, referFrom: 750 }).expect(400);
+    await http().post('/rulesets').set(as(officer)).send(v1).expect(403);
+    const p = await h.product();
+    await http().post(`/products/${p.id}/kill-switch`).set(as(officer)).send({ paused: true }).expect(403);
+  });
+});

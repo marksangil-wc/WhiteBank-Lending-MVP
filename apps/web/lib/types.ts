@@ -4,12 +4,13 @@ export type Status =
 
 export interface Applicant { id: string; fullName: string; dateOfBirth: string; monthlyIncomeCentavos: string; employer: string; employmentMonths: number }
 export interface Product { id: string; code: string; name: string; minAmountCentavos: string; maxAmountCentavos: string; minTenorMonths: number; maxTenorMonths: number; annualRateBps: number; autoApproveLimitCentavos: string }
-export interface Application { referredAt: string | null; consentVersion: string | null; consentGivenAt: string | null; id: string; reference: string; applicant: Applicant; product: Product; amountCentavos: string; tenorMonths: number; purpose: string; status: Status; createdAt: string; updatedAt: string }
+export interface Application { channel: 'STAFF' | 'BRANCH'; rulesetVersion: string; verifiedIncomeCentavos: string | null; referredAt: string | null; consentVersion: string | null; consentGivenAt: string | null; id: string; reference: string; applicant: Applicant; product: Product; amountCentavos: string; tenorMonths: number; purpose: string; status: Status; createdAt: string; updatedAt: string }
 export interface Decision {
   id: string; rulesetVersion: string; scorecardVersion: string; inputs: Record<string, unknown>;
   ruleResults: Array<{ code: string; name: string; outcome: 'PASS' | 'FAIL' | 'REFER'; detail: string }>;
   score: number | null; grade: string | null; outcome: 'AUTO_APPROVE' | 'REFER' | 'AUTO_DECLINE';
   reasonCodes: Array<{ code: string; text: string }>; createdAt: string;
+  shadow: { version: string; outcome: string; score: number | null; reasonCodes: string[] } | null;
 }
 export interface Person { id: string; name: string; role: string }
 export interface Recommendation { id: string; action: 'APPROVE' | 'DECLINE' | 'COUNTER_OFFER'; counterAmountCentavos: string | null; counterTenorMonths: number | null; overrideReasonCode: string | null; note: string | null; preparedBy: Person; createdAt: string }
@@ -18,7 +19,8 @@ export interface Activity { id: string; actorLabel: string; action: string; from
 export interface StatementAnalysis { months: number; averageMonthlyCreditsCentavos: string; verifiedMonthlyIncomeCentavos: string; matchesDeclared: boolean; source: string }
 export interface InformationRequest { id: string; item: string; months: number; status: 'OPEN' | 'RECEIVED'; analysis: StatementAnalysis | null; requestedBy: Person; requestedAt: string; receivedAt: string | null }
 export interface Escalation { id: string; applicationId: string; reasonCodes: Array<{ code: string; text: string }>; watchlist: string[]; status: 'OPEN' | 'REVIEWED'; reviewNote: string | null; reviewedBy: Person | null; reviewedAt: string | null; createdAt: string; reference?: string; applicant?: string }
-export interface CaseDetail { application: Application; decisions: Decision[]; recommendations: Recommendation[]; approvals: Approval[]; activity: Activity[]; informationRequests: InformationRequest[]; escalation: Escalation | null }
+export interface CaseDetail { application: Application; decisions: Decision[]; recommendations: Recommendation[]; approvals: Approval[]; activity: Activity[]; informationRequests: InformationRequest[]; escalation: Escalation | null; documents: DocumentExtraction[] }
+export interface DocumentExtraction { id: string; documentType: 'PAYSLIP'; extraction: { monthlyIncomeCentavos: string; employer: string; confidence: number; source: string }; mismatch: boolean; capturedBy: Person; createdAt: string }
 export interface ScheduleLine { seq: number; dueDate: string; principalCentavos: string; interestCentavos: string; totalCentavos: string }
 export interface LoanAccount { id: string; accountNumber: string; principalCentavos: string; totalInterestCentavos: string; annualRateBps: number; tenorMonths: number }
 export interface Disbursement { id: string; amountCentavos: string; reference: string; destination: string; createdAt: string }
@@ -45,3 +47,7 @@ export function slaState(referredAt: string | null, status: Status, now = Date.n
   const h = Math.floor(Math.abs(left) / 3_600_000), m = Math.floor((Math.abs(left) % 3_600_000) / 60_000);
   return { breached: left < 0, warn: left >= 0 && left < 4 * 3_600_000, label: left < 0 ? `SLA breached by ${h}h ${m}m` : `${h}h ${m}m left` };
 }
+
+export interface RulesetParams { version: string; ageMin: number; ageMax: number; dtiCapBps: number; thinFileTradelines: number; approveFrom: number; referFrom: number; incomeMismatchBps: number }
+export interface Ruleset { id: string; version: string; params: RulesetParams; status: 'DRAFT' | 'PENDING_APPROVAL' | 'SHADOW' | 'LIVE' | 'RETIRED' | 'REJECTED'; notes: string; testReport: { total: number; changed: number; unchanged: number; transitions: Record<string, number>; samples: Array<{ reference: string; from: string; to: string }> } | null; createdBy: Person | null; approvedBy: Person | null; approvedAt: string | null; createdAt: string }
+export interface ConfigEvent { id: string; action: string; actorLabel: string; payload: Record<string, unknown>; createdAt: string }

@@ -19,7 +19,8 @@ main question is whether the platform can be trusted with real lending decisions
 | Approver | Decide within their authority, escalate above it |
 | Loan operations | Book and pay out exactly once, with a second person checking |
 | Compliance (read-only role) | Sees every case; reviews AML escalations raised automatically on sanctions hits |
-| Credit risk (reader) | Every decision explainable and reproducible; full history of who did what |
+| Branch officer | Capture assisted applications, scan the payslip, confirm verified income (PRD F3) |
+| Credit risk (two users) | Change policy thresholds safely: draft, test, second-user approval, shadow, live, kill switch (PRD F8) |
 
 **Scope (in).** Seeded personal loan product (₱20k–₱500k, 6–36 months, 24% p.a.); application capture and
 validation; policy rules → scorecard → bands with reason codes and a stored decision record; referral review,
@@ -38,9 +39,10 @@ documents and OCR (DOC, INT-008), collateral and secured loans (COL), collection
 notifications (NTF), product configurator UI and versioned maker-checker config (PC, P1), multi-tenancy,
 real SSO/MFA, AI/ML scoring beyond a points scorecard (AIS), champion/challenger, staged disbursement,
 withdrawal and expiry (WF-012, the statuses exist but no endpoint), a separate KYC check (only sanctions screening).
-From the PRD flows: F1, F2 and F6 are implemented; F3 (branch-assisted, OCR income mismatch), F4 (email/file
-intake), F5 (secured home loan through committee), F7 (collections and restructuring) and F8 (rule/model change
-with maker-checker, shadow mode, kill switch) are deferred.
+From the PRD flows: F1, F2, F3, F6 and F8 are implemented; F4 (email/file intake with OCR), F5 (secured home loan
+through committee) and F7 (collections and restructuring) are deferred: they need intake batching, collateral and
+committee voting, and loan servicing, all outside a personal-loan application-to-booking slice. F3 has no pre-fill
+from core (applicants are seeded core customers) and F8 changes policy thresholds, not an ML model.
 
 **Assumptions** (where the brief is silent):
 
@@ -55,6 +57,7 @@ with maker-checker, shadow mode, kill switch) are deferred.
 | A7 | **Demo sign-in** (pick a seeded user, no password) is acceptable for a challenge MVP; the PRD reuses WhiteBank backoffice SSO in production. |
 | A8 | **Borrower actions by staff**: with no borrower app in scope, the officer records consent at capture and sends the offer; the simulated e-signature provider signs on the borrower's behalf. The signature is bound to a SHA-256 of the exact disclosure. |
 | A9 | **Review SLA** is 24 hours from referral (the PRD's "1 business day" without a holiday calendar); it keeps running while documents are awaited. Breaches are shown, not enforced. |
+| A10 | **Assisted applications**: the payslip is the source of verified income; a gap above the ruleset's mismatch threshold (10%) refers. Staff must confirm a figure before submit once a payslip is scanned. |
 
 ---
 
@@ -191,6 +194,7 @@ state) and writes an `ActivityEvent` with actor, from, to, time and payload in t
 | Concurrency | `SELECT … FOR UPDATE` on the case row + status re-check + unique constraints | concurrent submit, approve, confirm tests |
 | Escalated cases | only an approver whose limit covers the amount may decide (approve **or** decline) | `review.int.spec.ts` |
 | Compliance | read-only role: sees all cases, no route lets it act on one; only it can list/review escalations; sanctions and age declines are read-only for lending staff | `compliance.int.spec.ts` |
+| Rule changes | `RulesetsService.approve`: the drafter cannot approve (403); a draft must be tested before submit; one LIVE and at most one SHADOW; every change in `config_events` | `rulesets.int.spec.ts`, `validate-params.spec.ts` |
 | Applicant data | `GET /applicants` loan officers only, picker fields only | `security.int.spec.ts` |
 | Abuse and exposure | helmet headers; rate limit (sign-in 20/min); Swagger off in production; DB bound to localhost; `pnpm audit` clean | `security.int.spec.ts` |
 | Demo-only features | passwordless sign-in and `PUT /simulation` (ops only) exist only while `DEMO_MODE` is not `false` | `security.int.spec.ts` |
@@ -232,12 +236,14 @@ decision engine (PRD DEC-007).
 *Why:* the brief values consistent, explainable and reproducible decisions over predictive power, and there is
 no outcome data to train on (PRD AIS-003 cold start). The engine is a pure function `decide(inputs)`; policy
 knockouts run first and the score cannot override them; the record stores the exact inputs (including the
-bureau snapshot and the as-of date used for age) plus `ruleset-v1`/`scorecard-v1`, so `reproduce` re-runs it and
-compares. A provider outage is an input (`{unavailable}`), so it is reproducible too. *Trade-off:* a crude
-scorecard (bureau score ± tenure, DTI and file depth); thresholds are code constants, not configuration.
-*Risk:* changing a threshold without bumping the version would break reproducibility — `reproduce` refuses to
-compare across versions. *Reconsider* once there are outcomes: plug a model in behind the same function,
-in shadow mode first (PRD AIS-006).
+bureau snapshot, the as-of date used for age, the kill-switch flag and the full ruleset thresholds) plus the
+ruleset and scorecard versions, so `reproduce` re-runs it and compares. A provider outage is an input
+(`{unavailable}`), so it is reproducible too. Thresholds are a versioned `rulesets` row changed only by
+draft → test harness → second-user approval; each application is pinned to the version live when it was created,
+and a SHADOW version is evaluated on every decision without acting. *Trade-off:* a crude scorecard (bureau score ±
+tenure, DTI and file depth); scorecard *points* are still code (`scorecard-v2`), only thresholds are configurable.
+*Risk:* a scorecard code change makes old decisions unreproducible — `reproduce` reports that instead of guessing.
+*Reconsider* once there are outcomes: plug a model in behind the same function, in shadow mode first (PRD AIS-006).
 
 ---
 
@@ -252,7 +258,8 @@ in shadow mode first (PRD AIS-006).
 - No token revocation beyond the per-request role check; tokens last 8 hours.
 - Provider calls run outside the DB transaction: two simultaneous submits may screen twice (only one
   decision is stored).
-- Thresholds, product and limits live in code and seed data; no configuration UI, versioning or maker-checker on config.
+- Product terms and authority limits live in seed data (only policy thresholds are configurable); the kill switch
+  takes effect immediately with no second approver, by design (PRD: "instantly").
 - No withdrawal, expiry, notifications, documents, e-signature or offer acceptance.
 - Simulated providers are deterministic fixtures keyed by applicant; real providers will be slower, flakier and
   return messier data.
@@ -271,7 +278,7 @@ in shadow mode first (PRD AIS-006).
 
 ## Appendix: how to verify
 
-- `pnpm test`: 142 API tests (unit + integration against a real embedded PostgreSQL) and 18 web tests.
+- `pnpm test`: 161 API tests (unit + integration against a real embedded PostgreSQL) and 18 web tests.
 - F1 as in the PRD: Maria, ₱150,000 / 24 months → score 742 (A), auto-approved → offer ₱7,930.66/month signed →
   checklist passes → booked by two operations users → ₱150,000 disbursed; reconciliation all passing.
 - Rule-to-test map: section 5. Demo script: `README.md`.

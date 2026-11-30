@@ -1,8 +1,26 @@
 import Decimal from 'decimal.js';
 import { monthlyInstalment } from '../money/amortization';
 
-export const RULESET_VERSION = 'ruleset-v1';
 export const SCORECARD_VERSION = 'scorecard-v2'; // v2: grade bands aligned with the PRD (612 = C)
+
+/**
+ * Policy thresholds as a versioned parameter set (PRD F8, DEC-001). Credit risk changes them through a
+ * draft → test → second-user approval flow; every decision stores the exact set it ran with.
+ */
+export interface RulesetParams {
+  version: string;
+  ageMin: number;
+  ageMax: number;
+  dtiCapBps: number;            // 4000 = 40%
+  thinFileTradelines: number;   // fewer than this = thin file
+  approveFrom: number;          // score ≥ this auto-approves
+  referFrom: number;            // score ≥ this (and < approveFrom) refers; below declines
+  incomeMismatchBps: number;    // verified vs declared income difference that refers, 1000 = 10%
+}
+
+export const RULESET_V1: RulesetParams = {
+  version: 'ruleset-v1', ageMin: 21, ageMax: 65, dtiCapBps: 4000, thinFileTradelines: 3, approveFrom: 700, referFrom: 600, incomeMismatchBps: 1000,
+};
 
 /** Everything the engine reads. Stored verbatim on the DecisionRecord so the outcome can be reproduced. */
 export interface DecisionInputs {
@@ -16,6 +34,12 @@ export interface DecisionInputs {
   autoApproveLimitCentavos: string;
   bureau: { bureauScore: number; tradelines: number; existingDefault: boolean; monthlyDebtCentavos: string } | { unavailable: string };
   aml: { sanctionsHit: boolean; watchlist: string[] } | { unavailable: string };
+  /** Income confirmed by staff from a payslip (PRD F3). When present, DTI uses it and a gap to declared income refers. */
+  verifiedIncomeCentavos?: string | null;
+  /** Product kill switch (PRD F8): every case goes to manual review, except hard policy declines. */
+  automationPaused?: boolean;
+  /** The ruleset the decision ran with, so it can be reproduced after thresholds change. */
+  ruleset?: RulesetParams;
 }
 
 export type RuleOutcome = 'PASS' | 'FAIL' | 'REFER';
@@ -35,9 +59,11 @@ export interface DecisionResult {
 
 /** Borrower-safe reason text. */
 export const REASONS: Record<string, string> = {
-  AGE_OUT_OF_RANGE: 'Applicant age is outside the 21–65 policy range.',
+  AGE_OUT_OF_RANGE: 'Applicant age is outside the policy age range.',
   SANCTIONS_MATCH: 'Applicant matched a sanctions or watchlist screen.',
-  DTI_ABOVE_CAP: 'Monthly debt payments would exceed 40% of income.',
+  DTI_ABOVE_CAP: 'Monthly debt payments would exceed the debt-to-income cap.',
+  INCOME_MISMATCH: 'Declared income differs from the verified payslip income.',
+  AUTOMATION_PAUSED: 'Automatic decisions are paused for this product; sent to manual review.',
   EXISTING_DEFAULT: 'Applicant has an existing loan in default.',
   BUREAU_UNAVAILABLE: 'Credit bureau did not respond; sent to manual review instead of declining.',
   AML_UNAVAILABLE: 'Sanctions screening did not respond; sent to manual review.',
@@ -47,10 +73,8 @@ export const REASONS: Record<string, string> = {
   SCORE_BELOW_CUTOFF: 'Credit score is below the minimum for this product.',
 };
 
-const AGE_MIN = 21, AGE_MAX = 65;
-const DTI_CAP = new Decimal('0.40');
-const THIN_FILE_TRADELINES = 3;
-export const BANDS = { approveFrom: 700, referFrom: 600 } as const;
+/** Policy declines a human can never override, and the kill switch never softens. */
+export const HARD_DECLINES = new Set(['SANCTIONS_MATCH', 'AGE_OUT_OF_RANGE']);
 
 export function ageOn(dob: string, asOf: string): number {
   const [by, bm, bd] = dob.split('-').map(Number);
@@ -70,14 +94,26 @@ export function gradeFor(score: number): string {
  * Pure and deterministic: same inputs + same versions → same result.
  * Order: hard policy rules first (cannot be overridden by the score), then scorecard, then bands.
  */
-export function decide(input: DecisionInputs): DecisionResult {
+export function decide(input: DecisionInputs, params: RulesetParams = input.ruleset ?? RULESET_V1): DecisionResult {
+  const result = evaluate(input, params);
+  if (!input.automationPaused || result.outcome === 'REFER') return result;
+  if (result.reasonCodes.some((r) => HARD_DECLINES.has(r.code))) return result;
+  return {
+    ...result, outcome: 'REFER',
+    ruleResults: [...result.ruleResults, { code: 'KILL_SWITCH', name: 'Automatic decisions enabled', outcome: 'REFER', detail: `Would have been ${result.outcome}` }],
+    reasonCodes: [...result.reasonCodes, { code: 'AUTOMATION_PAUSED', text: REASONS.AUTOMATION_PAUSED }],
+  };
+}
+
+function evaluate(input: DecisionInputs, params: RulesetParams): DecisionResult {
   const rules: RuleResult[] = [];
   const knockouts: string[] = [];
   const referrals: string[] = [];
+  const dtiCap = new Decimal(params.dtiCapBps).div(10000);
 
   const age = ageOn(input.dateOfBirth, input.asOfDate);
-  const ageOk = age >= AGE_MIN && age <= AGE_MAX;
-  rules.push({ code: 'AGE', name: 'Age 21–65', outcome: ageOk ? 'PASS' : 'FAIL', detail: `Age ${age}` });
+  const ageOk = age >= params.ageMin && age <= params.ageMax;
+  rules.push({ code: 'AGE', name: `Age ${params.ageMin}–${params.ageMax}`, outcome: ageOk ? 'PASS' : 'FAIL', detail: `Age ${age}` });
   if (!ageOk) knockouts.push('AGE_OUT_OF_RANGE');
 
   if ('unavailable' in input.aml) {
@@ -89,7 +125,15 @@ export function decide(input: DecisionInputs): DecisionResult {
     if (hit) knockouts.push('SANCTIONS_MATCH');
   }
 
-  const income = new Decimal(input.monthlyIncomeCentavos);
+  const declared = new Decimal(input.monthlyIncomeCentavos);
+  const verified = input.verifiedIncomeCentavos ? new Decimal(input.verifiedIncomeCentavos) : null;
+  const income = verified ?? declared;
+  if (verified) {
+    const gap = declared.isZero() ? new Decimal(1) : verified.minus(declared).abs().div(declared);
+    const mismatch = gap.gt(new Decimal(params.incomeMismatchBps).div(10000));
+    rules.push({ code: 'INCOME', name: 'Declared income matches payslip', outcome: mismatch ? 'REFER' : 'PASS', detail: `Payslip differs by ${gap.mul(100).toDecimalPlaces(1, Decimal.ROUND_UP).toFixed(1)}%` });
+    if (mismatch) referrals.push('INCOME_MISMATCH');
+  }
   const instalment = monthlyInstalment(BigInt(input.amountCentavos), input.annualRateBps, input.tenorMonths);
   let dti: Decimal | null = null;
 
@@ -102,11 +146,11 @@ export function decide(input: DecisionInputs): DecisionResult {
     if (b.existingDefault) knockouts.push('EXISTING_DEFAULT');
 
     dti = income.isZero() ? new Decimal(1) : new Decimal(b.monthlyDebtCentavos).plus(instalment.toString()).div(income);
-    const dtiOk = dti.lte(DTI_CAP);
-    rules.push({ code: 'DTI', name: 'Debt-to-income cap 40%', outcome: dtiOk ? 'PASS' : 'FAIL', detail: `DTI ${dti.mul(100).toDecimalPlaces(2, Decimal.ROUND_UP).toFixed(2)}% incl. new instalment` });
+    const dtiOk = dti.lte(dtiCap);
+    rules.push({ code: 'DTI', name: `Debt-to-income cap ${params.dtiCapBps / 100}%`, outcome: dtiOk ? 'PASS' : 'FAIL', detail: `DTI ${dti.mul(100).toDecimalPlaces(2, Decimal.ROUND_UP).toFixed(2)}% incl. new instalment` });
     if (!dtiOk) knockouts.push('DTI_ABOVE_CAP');
 
-    const thin = b.tradelines < THIN_FILE_TRADELINES;
+    const thin = b.tradelines < params.thinFileTradelines;
     rules.push({ code: 'FILE', name: 'Bureau file sufficient', outcome: thin ? 'REFER' : 'PASS', detail: `${b.tradelines} tradelines` });
     if (thin) referrals.push('THIN_FILE');
   }
@@ -116,24 +160,24 @@ export function decide(input: DecisionInputs): DecisionResult {
   if (aboveLimit) referrals.push('ABOVE_AUTO_LIMIT');
 
   const reasons = (codes: string[]) => codes.map((code) => ({ code, text: REASONS[code] }));
-  const base = { rulesetVersion: RULESET_VERSION, scorecardVersion: SCORECARD_VERSION, ruleResults: rules };
+  const base = { rulesetVersion: params.version, scorecardVersion: SCORECARD_VERSION, ruleResults: rules };
 
   if (knockouts.length) return { ...base, score: null, grade: null, outcome: 'AUTO_DECLINE', reasonCodes: reasons(knockouts) };
   if ('unavailable' in input.bureau) return { ...base, score: null, grade: null, outcome: 'REFER', reasonCodes: reasons(referrals) };
 
-  const score = scorecard(input.bureau, input.employmentMonths, dti!);
+  const score = scorecard(input.bureau, input.employmentMonths, dti!, params.thinFileTradelines);
   const grade = gradeFor(score);
-  if (score < BANDS.referFrom) return { ...base, score, grade, outcome: 'AUTO_DECLINE', reasonCodes: reasons(['SCORE_BELOW_CUTOFF']) };
-  if (score < BANDS.approveFrom) referrals.push('SCORE_IN_REFER_BAND');
+  if (score < params.referFrom) return { ...base, score, grade, outcome: 'AUTO_DECLINE', reasonCodes: reasons(['SCORE_BELOW_CUTOFF']) };
+  if (score < params.approveFrom) referrals.push('SCORE_IN_REFER_BAND');
   if (referrals.length) return { ...base, score, grade, outcome: 'REFER', reasonCodes: reasons(referrals) };
   return { ...base, score, grade, outcome: 'AUTO_APPROVE', reasonCodes: [] };
 }
 
-/** scorecard-v1: bureau score adjusted by tenure, DTI and file depth. Integer points only. */
-export function scorecard(b: { bureauScore: number; tradelines: number }, employmentMonths: number, dti: Decimal): number {
+/** Scorecard: bureau score adjusted by tenure, DTI and file depth. Integer points only. */
+export function scorecard(b: { bureauScore: number; tradelines: number }, employmentMonths: number, dti: Decimal, thinFileTradelines = RULESET_V1.thinFileTradelines): number {
   let s = b.bureauScore;
   if (employmentMonths >= 24) s += 20; else if (employmentMonths < 12) s -= 20;
   if (dti.lt('0.20')) s += 20; else if (dti.gt('0.30')) s -= 20;
-  if (b.tradelines < THIN_FILE_TRADELINES) s -= 30;
+  if (b.tradelines < thinFileTradelines) s -= 30;
   return s;
 }

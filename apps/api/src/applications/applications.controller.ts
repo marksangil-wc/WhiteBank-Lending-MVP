@@ -1,10 +1,12 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Req } from '@nestjs/common';
+import { Matches } from 'class-validator';
 import { Roles } from '../auth/roles.decorator';
 import type { AuthUser } from '../auth/auth.guard';
 import { ApplicationsService } from './applications.service';
 import { CreateApplicationDto } from './dto';
 
 type Req = { user: AuthUser };
+class ConfirmIncomeDto { @Matches(/^[1-9]\d{0,14}$/, { message: 'monthlyIncomeCentavos must be a positive whole number of centavos' }) monthlyIncomeCentavos!: string }
 
 @Controller('applications')
 export class ApplicationsController {
@@ -12,11 +14,17 @@ export class ApplicationsController {
 
   @Get() list(@Req() r: Req) { return this.svc.list(r.user); }
 
-  @Roles('LOAN_OFFICER') @Post()
+  @Roles('LOAN_OFFICER', 'BRANCH_OFFICER') @Post()
   create(@Body() dto: CreateApplicationDto, @Req() r: Req) { return this.svc.create(dto, r.user); }
 
-  @Roles('LOAN_OFFICER') @Post(':id/submit')
+  @Roles('LOAN_OFFICER', 'BRANCH_OFFICER') @Post(':id/submit')
   submit(@Param('id', ParseUUIDPipe) id: string, @Req() r: Req) { return this.svc.submit(id, r.user); }
+
+  @Roles('LOAN_OFFICER', 'BRANCH_OFFICER') @Post(':id/documents/payslip')
+  scanPayslip(@Param('id', ParseUUIDPipe) id: string, @Req() r: Req) { return this.svc.scanPayslip(id, r.user); }
+
+  @Roles('LOAN_OFFICER', 'BRANCH_OFFICER') @Post(':id/verified-income')
+  confirmIncome(@Param('id', ParseUUIDPipe) id: string, @Body() dto: ConfirmIncomeDto, @Req() r: Req) { return this.svc.confirmIncome(id, dto.monthlyIncomeCentavos, r.user); }
 
   @Get(':id') detail(@Param('id', ParseUUIDPipe) id: string, @Req() r: Req) { return this.svc.detail(id, r.user); }
 

@@ -82,14 +82,27 @@ export interface StatementAnalysisPort {
   analyse(applicantId: string, months: number): Promise<StatementAnalysis>;
 }
 
+export interface PayslipExtraction {
+  monthlyIncomeCentavos: string;
+  employer: string;
+  /** OCR confidence 0–100 */
+  confidence: number;
+  source: 'SIMULATED_OCR';
+}
+export interface PayslipOcrPort {
+  /** Extracts income from a scanned payslip (PRD DOC-002, F3). */
+  extract(applicantId: string): Promise<PayslipExtraction>;
+}
+
 export const BUREAU_PORT = Symbol('BUREAU_PORT');
+export const OCR_PORT = Symbol('OCR_PORT');
 export const STATEMENTS_PORT = Symbol('STATEMENTS_PORT');
 export const ESIGN_PORT = Symbol('ESIGN_PORT');
 export const KYC_AML_PORT = Symbol('KYC_AML_PORT');
 export const CORE_BANKING_PORT = Symbol('CORE_BANKING_PORT');
 export const DISBURSEMENT_PORT = Symbol('DISBURSEMENT_PORT');
 
-export type Role = 'LOAN_OFFICER' | 'APPROVER' | 'LOAN_OPERATIONS' | 'COMPLIANCE';
+export type Role = 'LOAN_OFFICER' | 'BRANCH_OFFICER' | 'APPROVER' | 'LOAN_OPERATIONS' | 'COMPLIANCE' | 'CREDIT_RISK';
 
 export type ApplicationStatus =
   | 'DRAFT' | 'SUBMITTED' | 'AUTO_APPROVED' | 'AUTO_DECLINED' | 'REFERRED' | 'INFO_REQUESTED'

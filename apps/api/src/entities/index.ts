@@ -2,7 +2,8 @@ import {
   Column, CreateDateColumn, Entity, Index, JoinColumn, ManyToOne, OneToMany, OneToOne,
   PrimaryColumn, PrimaryGeneratedColumn, Unique, UpdateDateColumn, VersionColumn,
 } from 'typeorm';
-import type { ApplicationStatus, CoreBookingResult, Role, StatementAnalysis } from '@whitebank/contracts';
+import type { ApplicationStatus, CoreBookingResult, PayslipExtraction, Role, StatementAnalysis } from '@whitebank/contracts';
+import type { RulesetParams } from '../decision/decision-engine';
 
 /** Money is always integer centavos in a bigint column, surfaced as a string. */
 const centavos = { type: 'bigint' as const };
@@ -42,6 +43,8 @@ export class LoanProduct {
   @Column({ type: 'int' }) annualRateBps!: number;
   @Column({ ...centavos }) autoApproveLimitCentavos!: string;
   @Column() rulesetVersion!: string;
+  /** Kill switch (PRD F8): when true, every new decision goes to manual review. */
+  @Column({ default: false }) automationPaused!: boolean;
 }
 
 @Entity('applications')
@@ -57,6 +60,12 @@ export class Application {
   /** Borrower consent to checks and data processing, captured with the application (PRD INT-006). */
   @Column({ type: 'varchar', nullable: true }) consentVersion!: string | null;
   @Column({ type: 'timestamptz', nullable: true }) consentGivenAt!: Date | null;
+  /** Where the application was captured: by a loan officer, or assisted at a branch (PRD F3). */
+  @Column({ type: 'varchar', default: 'STAFF' }) channel!: 'STAFF' | 'BRANCH';
+  /** Ruleset live when the application was created; in-flight cases keep it after a new version is published (PRD F8). */
+  @Column({ type: 'varchar', default: 'ruleset-v1' }) rulesetVersion!: string;
+  /** Income confirmed by staff from the payslip, when one was scanned (PRD F3). */
+  @Column({ ...centavos, nullable: true }) verifiedIncomeCentavos!: string | null;
   /** When the case was referred; the review SLA (1 business day, PRD §3) runs from here. */
   @Column({ type: 'timestamptz', nullable: true }) referredAt!: Date | null;
   @ManyToOne(() => User) @JoinColumn() createdBy!: User;
@@ -79,6 +88,8 @@ export class DecisionRecord {
   @Column({ type: 'varchar', nullable: true }) grade!: string | null;
   @Column({ type: 'varchar' }) outcome!: 'AUTO_APPROVE' | 'REFER' | 'AUTO_DECLINE';
   @Column({ type: 'jsonb' }) reasonCodes!: Array<{ code: string; text: string }>;
+  /** Outcome the shadow ruleset would have produced (PRD F8); never affects the case. */
+  @Column({ type: 'jsonb', nullable: true }) shadow!: { version: string; outcome: string; score: number | null; reasonCodes: string[] } | null;
   @CreateDateColumn() createdAt!: Date;
 }
 
@@ -156,6 +167,44 @@ export class ActivityEvent {
   @Column() action!: string;
   @Column({ type: 'varchar', nullable: true }) fromStatus!: string | null;
   @Column({ type: 'varchar', nullable: true }) toStatus!: string | null;
+  @Column({ type: 'jsonb', default: {} }) payload!: Record<string, unknown>;
+  @CreateDateColumn() createdAt!: Date;
+}
+
+/** OCR extraction of a scanned payslip (PRD F3). */
+@Entity('document_extractions')
+export class DocumentExtraction {
+  @PrimaryGeneratedColumn('uuid') id!: string;
+  @Index() @Column() applicationId!: string;
+  @Column() documentType!: 'PAYSLIP';
+  @Column({ type: 'jsonb' }) extraction!: PayslipExtraction;
+  @Column() mismatch!: boolean;
+  @ManyToOne(() => User, { eager: true }) @JoinColumn() capturedBy!: User;
+  @CreateDateColumn() createdAt!: Date;
+}
+
+/** Versioned policy thresholds with maker-checker publishing (PRD F8, P1). */
+@Entity('rulesets')
+export class Ruleset {
+  @PrimaryGeneratedColumn('uuid') id!: string;
+  @Column({ unique: true }) version!: string;
+  @Column({ type: 'jsonb' }) params!: RulesetParams;
+  @Index() @Column({ type: 'varchar' }) status!: 'DRAFT' | 'PENDING_APPROVAL' | 'SHADOW' | 'LIVE' | 'RETIRED' | 'REJECTED';
+  @Column({ type: 'text', default: '' }) notes!: string;
+  @Column({ type: 'jsonb', nullable: true }) testReport!: Record<string, unknown> | null;
+  @ManyToOne(() => User, { nullable: true, eager: true }) @JoinColumn() createdBy!: User | null;
+  @ManyToOne(() => User, { nullable: true, eager: true }) @JoinColumn() approvedBy!: User | null;
+  @Column({ type: 'timestamptz', nullable: true }) approvedAt!: Date | null;
+  @CreateDateColumn() createdAt!: Date;
+}
+
+/** Audit trail for configuration changes (rulesets, kill switch) — the case history's equivalent for config. */
+@Entity('config_events')
+export class ConfigEvent {
+  @PrimaryGeneratedColumn('uuid') id!: string;
+  @Column() action!: string;
+  @Column() actorLabel!: string;
+  @Column({ type: 'uuid', nullable: true }) actorId!: string | null;
   @Column({ type: 'jsonb', default: {} }) payload!: Record<string, unknown>;
   @CreateDateColumn() createdAt!: Date;
 }
@@ -260,5 +309,5 @@ export const ENTITIES = [
   User, Applicant, LoanProduct, Application, DecisionRecord, Recommendation,
   Approval, LoanAccount, ScheduleLine, Disbursement, ActivityEvent,
   BookingRequest, SimCoreLoan, SimDisbursement, Offer, SimESignEnvelope,
-  InformationRequest, ComplianceEscalation,
+  InformationRequest, ComplianceEscalation, DocumentExtraction, Ruleset, ConfigEvent,
 ];

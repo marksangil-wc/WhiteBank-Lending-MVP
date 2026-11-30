@@ -46,6 +46,12 @@ export function DecisionCard({ caseId, decision: d }: { caseId: string; decision
           </tbody>
         </table>
       </div>
+      {d.shadow && (
+        <p className="mt-3 rounded-lg border border-dashed border-blue-200 bg-blue-50 px-3 py-2 text-sm text-blue-800">
+          Shadow ({d.shadow.version}, not acted on): would have been <b>{d.shadow.outcome.replace('_', ' ').toLowerCase()}</b>{d.shadow.score !== null && <> at score {d.shadow.score}</>}
+          {d.shadow.outcome === d.outcome ? ' — agrees.' : ' — disagrees.'}
+        </p>
+      )}
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <Button onClick={reproduce}>Reproduce from stored inputs</Button>
         <span className="text-xs">Decided {new Date(d.createdAt).toLocaleString()}</span>

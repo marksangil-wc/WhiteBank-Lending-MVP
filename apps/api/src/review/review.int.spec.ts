@@ -98,7 +98,7 @@ describe('Review and approval API (integration)', () => {
 
   describe('overrides', () => {
     it('approving an auto-declined (DTI) case needs a reason; with one it goes to an approver', async () => {
-      const { id, status } = await submitted('Liza Navarro', 300_000, 36);
+      const { id, status } = await submitted('Bea Ramirez', 300_000, 36);
       expect(status).toBe('AUTO_DECLINED');
       const r = await http().post(`/applications/${id}/recommend`).set(as(officer)).send({ action: 'APPROVE' }).expect(400);
       expect(r.body.message).toMatch(/override reason/);

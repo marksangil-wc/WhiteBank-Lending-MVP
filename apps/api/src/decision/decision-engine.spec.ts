@@ -1,4 +1,4 @@
-import { decide, DecisionInputs, ageOn, gradeFor, RULESET_VERSION } from './decision-engine';
+import { decide, DecisionInputs, ageOn, gradeFor, RULESET_V1 } from './decision-engine';
 
 const PHP = (n: number) => String(n * 100);
 const base = (over: Partial<DecisionInputs> = {}): DecisionInputs => ({
@@ -22,7 +22,7 @@ describe('decide — outcomes', () => {
     expect(r.score).toBe(742);
     expect(r.grade).toBe('A');
     expect(r.reasonCodes).toEqual([]);
-    expect(r.rulesetVersion).toBe(RULESET_VERSION);
+    expect(r.rulesetVersion).toBe(RULESET_V1.version);
   });
 
   it('F2 Joel: refers a thin file with readable reasons', () => {
@@ -107,5 +107,49 @@ describe('helpers', () => {
   });
   it('maps scores to grades', () => {
     expect([780, 700, 612, 560, 500].map(gradeFor)).toEqual(['A', 'B', 'C', 'D', 'E']);
+  });
+});
+
+describe('decide — income mismatch (PRD F3)', () => {
+  it('refers when payslip income differs from declared by more than 10%, using verified income for DTI', () => {
+    const r = decide(base({ monthlyIncomeCentavos: PHP(70_000), verifiedIncomeCentavos: PHP(58_000) }));
+    expect(r.outcome).toBe('REFER');
+    expect(r.reasonCodes.map((c) => c.code)).toContain('INCOME_MISMATCH');
+    expect(r.ruleResults.find((x) => x.code === 'DTI')!.detail).toMatch(/DTI 2[0-9]\.\d\d%/);
+  });
+  it('passes when the payslip is within 10% of declared income', () => {
+    const r = decide(base({ verifiedIncomeCentavos: PHP(80_000) }));
+    expect(r.reasonCodes.map((c) => c.code)).not.toContain('INCOME_MISMATCH');
+  });
+});
+
+describe('decide — kill switch (PRD F8)', () => {
+  it('sends an auto-approval to manual review', () => {
+    const r = decide(base({ automationPaused: true }));
+    expect(r.outcome).toBe('REFER');
+    expect(r.reasonCodes.map((c) => c.code)).toEqual(['AUTOMATION_PAUSED']);
+  });
+  it('sends a soft auto-decline to manual review too', () => {
+    const r = decide(base({ automationPaused: true, bureau: { bureauScore: 820, tradelines: 9, existingDefault: false, monthlyDebtCentavos: PHP(31_000) } }));
+    expect(r.outcome).toBe('REFER');
+    expect(r.reasonCodes.map((c) => c.code)).toEqual(['DTI_ABOVE_CAP', 'AUTOMATION_PAUSED']);
+  });
+  it('never softens a sanctions decline', () => {
+    expect(decide(base({ automationPaused: true, aml: { sanctionsHit: true, watchlist: ['X'] } })).outcome).toBe('AUTO_DECLINE');
+  });
+});
+
+describe('decide — versioned thresholds (PRD F8)', () => {
+  it('uses the thresholds it is given and reports their version', () => {
+    const wider = { ...RULESET_V1, version: 'ruleset-v2', approveFrom: 600 };
+    const joel = base({ amountCentavos: PHP(100_000), bureau: { bureauScore: 650, tradelines: 5, existingDefault: false, monthlyDebtCentavos: PHP(8_000) } }); // 650 + 40 = 690
+    expect(decide(joel).outcome).toBe('REFER');
+    const r = decide(joel, wider);
+    expect(r).toMatchObject({ outcome: 'AUTO_APPROVE', rulesetVersion: 'ruleset-v2' });
+  });
+  it('reproduces from the ruleset stored in the inputs', () => {
+    const inputs = base({ ruleset: { ...RULESET_V1, version: 'ruleset-v9', dtiCapBps: 1500 } });
+    expect(decide(inputs).reasonCodes.map((c) => c.code)).toContain('DTI_ABOVE_CAP');
+    expect(decide(inputs).rulesetVersion).toBe('ruleset-v9');
   });
 });

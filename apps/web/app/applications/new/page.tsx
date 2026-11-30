@@ -41,7 +41,8 @@ export default function NewApplication() {
 
   return (
     <Shell>
-      <p className="text-xs font-bold uppercase tracking-widest text-amber-700">Loan officer</p>
+      <p className="text-xs font-bold uppercase tracking-widest text-amber-700">New application</p>
+      <p className="mb-2 text-sm">Branch-assisted: save as a draft, then scan the borrower’s payslip on the case before submitting.</p>
       <h1 className="mb-4 text-2xl font-extrabold text-ink-800">New application</h1>
       <div className="grid max-w-3xl gap-4">
         {serverError && <Alert>{serverError}</Alert>}

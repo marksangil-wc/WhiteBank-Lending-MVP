@@ -15,7 +15,8 @@ export function Shell({ children }: { children: ReactNode }) {
 
   const nav = [
     { href: '/queue', label: 'Work queue' },
-    ...(user.role === 'LOAN_OFFICER' ? [{ href: '/applications/new', label: 'New application' }] : []),
+    ...(user.role === 'LOAN_OFFICER' || user.role === 'BRANCH_OFFICER' ? [{ href: '/applications/new', label: user.role === 'BRANCH_OFFICER' ? 'Assisted application' : 'New application' }] : []),
+    ...(user.role === 'CREDIT_RISK' ? [{ href: '/rulesets', label: 'Rules and kill switch' }] : []),
     ...(user.role === 'COMPLIANCE' ? [{ href: '/compliance', label: 'AML escalations' }] : []),
     { href: '/simulation', label: 'Simulated services' },
   ];

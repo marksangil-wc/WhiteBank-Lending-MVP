@@ -24,8 +24,16 @@ export function ActionPanel({ detail, user, onChange }: { detail: CaseDetail; us
   const post = (path: string, body?: object) => api(`/applications/${a.id}/${path}`, { method: 'POST', body: body ? JSON.stringify(body) : undefined });
 
   let content: React.ReactNode = null;
-  if (user.role === 'LOAN_OFFICER' && a.status === 'DRAFT') {
-    content = <Button variant="primary" onClick={() => setPending({ title: 'Submit for decision?', body: 'The bureau and sanctions checks run and the decision engine decides. The application cannot be edited afterwards.', label: 'Submit', run: () => post('submit') })}>Submit for decision</Button>;
+  if ((user.role === 'LOAN_OFFICER' || user.role === 'BRANCH_OFFICER') && a.status === 'DRAFT') {
+    const scanned = detail.documents.length > 0;
+    const needsIncome = scanned && !a.verifiedIncomeCentavos;
+    content = <div className="grid gap-3">
+      {/* keyed on the scan so the income field starts from the OCR figure once a payslip exists */}
+      <PayslipStep key={detail.documents.at(-1)?.id ?? 'no-scan'} detail={detail} onScan={() => post('documents/payslip').then(onChange).catch((e) => setError({ msg: (e as Error).message }))}
+        onConfirm={(c) => setPending({ title: `Confirm verified income ${peso(c)}/month?`, body: 'The decision uses this figure for debt-to-income and refers the case if it differs from declared income by more than the policy allows.', label: 'Confirm', run: () => post('verified-income', { monthlyIncomeCentavos: c }) })} />
+      <div><Button variant="primary" disabled={needsIncome} onClick={() => setPending({ title: 'Submit for decision?', body: 'The bureau and sanctions checks run and the decision engine decides. The application cannot be edited afterwards.', label: 'Submit', run: () => post('submit') })}>Submit for decision</Button>
+      {needsIncome && <p className="mt-1 text-xs">Confirm the verified income first.</p>}</div>
+    </div>;
   } else if (user.role === 'LOAN_OFFICER' && a.status === 'INFO_REQUESTED') {
     content = <Button variant="primary" onClick={() => setPending({ title: 'Record statements received?', body: 'Records the borrower’s upload (simulated) and runs the simulated bank-statement analysis. The case returns to review.', label: 'Record and analyse', run: () => post('information/receive') })}>Record statements received</Button>;
   } else if (user.role === 'LOAN_OFFICER' && (a.status === 'REFERRED' || a.status === 'AUTO_DECLINED')) {
@@ -149,6 +157,28 @@ function DecideForm({ amount, tenor, limit, overLimit, canEscalate, recDecline, 
         <Button variant="danger" onClick={() => onDecide({ decision: 'DECLINE', note: note || undefined })}>Decline</Button>
         {canEscalate && overLimit && <Button onClick={() => onEscalate(note || undefined)}>Escalate</Button>}
       </div>
+    </div>
+  );
+}
+
+/** PRD F3: scan the payslip (simulated OCR), see any income mismatch, confirm the verified figure. */
+function PayslipStep({ detail, onScan, onConfirm }: { detail: CaseDetail; onScan: () => void; onConfirm: (centavos: string) => void }) {
+  const a = detail.application;
+  const doc = detail.documents.at(-1);
+  const [income, setIncome] = useState(doc ? (BigInt(doc.extraction.monthlyIncomeCentavos) / 100n).toString() : '');
+  const [err, setErr] = useState<string | null>(null);
+  if (!doc) return <div className="text-sm"><p className="mb-1">Optional for branch-assisted applications: scan the borrower’s payslip.</p><Button onClick={onScan}>Scan payslip (simulated OCR)</Button></div>;
+  return (
+    <div className="grid gap-2 text-sm">
+      <p>Payslip read by OCR: <b className="text-ink-800">{peso(doc.extraction.monthlyIncomeCentavos)}/mo</b> ({doc.extraction.confidence}% confidence) · declared <b className="text-ink-800">{peso(a.applicant.monthlyIncomeCentavos)}/mo</b></p>
+      {doc.mismatch && <Alert tone="warn">Income mismatch: the payslip differs from declared income. Confirm the verified figure; the case will be referred for review.</Alert>}
+      {a.verifiedIncomeCentavos
+        ? <Alert tone="ok">Verified income confirmed: {peso(a.verifiedIncomeCentavos)}/mo</Alert>
+        : <form className="flex flex-wrap items-end gap-2" noValidate onSubmit={(e) => { e.preventDefault(); const c = pesosToCentavos(income); if (!c) return setErr('Enter the verified monthly income in pesos'); setErr(null); onConfirm(c); }}>
+            <div><label htmlFor="vi" className="text-sm font-medium">Verified monthly income (₱)<Required /></label><input id="vi" className={inputCls} value={income} onChange={(e) => setIncome(e.target.value)} inputMode="decimal" required aria-required /></div>
+            <Button type="submit">Confirm income</Button>
+            {err && <p className="w-full text-xs text-red-700">{err}</p>}
+          </form>}
     </div>
   );
 }

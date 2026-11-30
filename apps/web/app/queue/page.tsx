@@ -13,6 +13,8 @@ const MY_ACTION: Record<Role, Status[]> = {
   APPROVER: ['RECOMMENDED', 'ESCALATED'],
   LOAN_OPERATIONS: ['OFFER_ACCEPTED', 'BOOKING_PENDING', 'BOOKED'],
   COMPLIANCE: ['AUTO_DECLINED'],
+  BRANCH_OFFICER: ['DRAFT'],
+  CREDIT_RISK: ['REFERRED'],
 };
 
 export default function Queue() {
@@ -31,7 +33,7 @@ export default function Queue() {
           <p className="text-xs font-bold uppercase tracking-widest text-amber-700">Work queue</p>
           <h1 className="text-2xl font-extrabold text-ink-800">Cases</h1>
         </div>
-        {role === 'LOAN_OFFICER' && <Link href="/applications/new" className="rounded-lg bg-ink-800 px-3 py-2 text-sm font-bold text-white">New application</Link>}
+        {(role === 'LOAN_OFFICER' || role === 'BRANCH_OFFICER') && <Link href="/applications/new" className="rounded-lg bg-ink-800 px-3 py-2 text-sm font-bold text-white">New application</Link>}
       </div>
       <div className="mb-3 flex gap-1 border-b border-slate-200">
         {(['mine', 'all'] as const).map((t) => (

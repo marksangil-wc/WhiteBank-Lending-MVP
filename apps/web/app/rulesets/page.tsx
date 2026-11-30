@@ -1,0 +1,137 @@
+'use client';
+import { useCallback, useEffect, useState } from 'react';
+import { Shell } from '@/components/shell';
+import { Alert, Button, Card, ConfirmDialog, inputCls, Required } from '@/components/ui';
+import { api } from '@/lib/api';
+import { getUser } from '@/lib/session';
+import type { ConfigEvent, Product, Ruleset, RulesetParams } from '@/lib/types';
+
+type Editable = Omit<RulesetParams, 'version'>;
+const FIELDS: Array<{ k: keyof Editable; label: string; hint: string }> = [
+  { k: 'approveFrom', label: 'Auto-approve from score', hint: 'score ≥ this auto-approves' },
+  { k: 'referFrom', label: 'Refer from score', hint: 'below this declines' },
+  { k: 'dtiCapBps', label: 'DTI cap (bps)', hint: '4000 = 40%' },
+  { k: 'thinFileTradelines', label: 'Thin file below (tradelines)', hint: '' },
+  { k: 'ageMin', label: 'Minimum age', hint: '' },
+  { k: 'ageMax', label: 'Maximum age', hint: '' },
+  { k: 'incomeMismatchBps', label: 'Income mismatch (bps)', hint: '1000 = 10%' },
+];
+const STATUS_STYLE: Record<Ruleset['status'], string> = {
+  LIVE: 'bg-emerald-50 text-emerald-800', SHADOW: 'bg-blue-50 text-blue-800', PENDING_APPROVAL: 'bg-amber-50 text-amber-800',
+  DRAFT: 'bg-slate-100 text-slate-700', RETIRED: 'bg-slate-100 text-slate-400', REJECTED: 'bg-red-50 text-red-700',
+};
+
+/** PRD F8: change policy thresholds safely — draft, test, second-user approval, shadow, live, kill switch. */
+export default function Rulesets() {
+  const me = typeof window !== 'undefined' ? getUser() : null;
+  const [rows, setRows] = useState<Ruleset[]>([]);
+  const [events, setEvents] = useState<ConfigEvent[]>([]);
+  const [product, setProduct] = useState<Product & { automationPaused?: boolean }>();
+  const [form, setForm] = useState<Record<string, string>>({});
+  const [notes, setNotes] = useState('');
+  const [msg, setMsg] = useState<{ tone: 'error' | 'ok'; text: string } | null>(null);
+  const [shadow, setShadow] = useState<Record<string, { decisions: number; agree: number; disagree: number; disagreements: Record<string, number> }>>({});
+  const [pending, setPending] = useState<{ title: string; body: string; label: string; run: () => Promise<unknown> } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      const [r, e, p] = await Promise.all([api<Ruleset[]>('/rulesets'), api<ConfigEvent[]>('/config-events'), api<Array<Product & { automationPaused?: boolean }>>('/products')]);
+      setRows(r); setEvents(e); setProduct(p[0]);
+      const live = r.find((x) => x.status === 'LIVE');
+      if (live) setForm((f) => (Object.keys(f).length ? f : Object.fromEntries(FIELDS.map(({ k }) => [k, String(live.params[k])]))));
+      for (const s of r.filter((x) => x.status === 'SHADOW')) {
+        const rep = await api<{ decisions: number; agree: number; disagree: number; disagreements: Record<string, number> }>(`/rulesets/${s.id}/shadow-report`);
+        setShadow((m) => ({ ...m, [s.id]: rep }));
+      }
+    } catch (e) { setMsg({ tone: 'error', text: (e as Error).message }); }
+  }, []);
+  useEffect(() => { load(); }, [load]);
+
+  const act = (title: string, body: string, label: string, run: () => Promise<unknown>) => setPending({ title, body, label, run });
+  async function runPending() {
+    if (!pending) return;
+    setBusy(true); setMsg(null);
+    try { await pending.run(); setMsg({ tone: 'ok', text: `${pending.label}: done` }); } catch (e) { setMsg({ tone: 'error', text: (e as Error).message }); }
+    finally { setBusy(false); setPending(null); load(); }
+  }
+  const post = (path: string, body?: object) => api(path, { method: 'POST', body: body ? JSON.stringify(body) : undefined });
+
+  function draft(ev: React.FormEvent) {
+    ev.preventDefault();
+    const params = Object.fromEntries(FIELDS.map(({ k }) => [k, Number(form[k])]));
+    if (Object.values(params).some((v) => !Number.isInteger(v))) return setMsg({ tone: 'error', text: 'Every threshold must be a whole number' });
+    act('Create a draft ruleset?', 'Drafts change nothing until they are tested, submitted and approved by another credit-risk user.', 'Create draft', () => post('/rulesets', { ...params, notes }));
+  }
+
+  return (
+    <Shell>
+      <p className="text-xs font-bold uppercase tracking-widest text-amber-700">Credit risk</p>
+      <h1 className="mb-1 text-2xl font-extrabold text-ink-800">Rules and kill switch</h1>
+      <p className="mb-4 max-w-3xl text-sm">Policy thresholds are versioned. A change is drafted, tested against past decisions, approved by a second credit-risk user, optionally run in shadow, then made live. Applications keep the version that was live when they were created.</p>
+      {msg && <div className="mb-3"><Alert tone={msg.tone}>{msg.text}</Alert></div>}
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(300px,1fr)]">
+        <div className="grid min-w-0 gap-4">
+          {product && (
+            <Card title={`Kill switch · ${product.name}`}>
+              <div className="flex flex-wrap items-center gap-3 text-sm">
+                {product.automationPaused
+                  ? <Alert tone="error">Automatic decisions are PAUSED: every new case goes to manual review (sanctions and age still decline).</Alert>
+                  : <span>Automatic decisions are on.</span>}
+                <Button variant={product.automationPaused ? 'primary' : 'danger'} onClick={() => act(product.automationPaused ? 'Resume automatic decisions?' : 'Pause all automatic decisions?', product.automationPaused ? 'New cases are decided automatically again.' : 'Takes effect immediately: every new decision for this product goes to manual review.', product.automationPaused ? 'Resume' : 'Pause', () => post(`/products/${product.id}/kill-switch`, { paused: !product.automationPaused }))}>
+                  {product.automationPaused ? 'Resume automation' : 'Pause automation'}
+                </Button>
+              </div>
+            </Card>
+          )}
+          {rows.map((r) => {
+            const mine = r.createdBy?.id === me?.id;
+            return (
+              <Card key={r.id} title={r.version} aside={<span className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${STATUS_STYLE[r.status]}`}>{r.status.replace('_', ' ')}</span>}>
+                <div className="grid gap-2 text-sm">
+                  {r.notes && <p>“{r.notes}”</p>}
+                  <dl className="grid grid-cols-2 gap-x-3 gap-y-0.5 sm:grid-cols-4">
+                    {FIELDS.map(({ k, label }) => <div key={k} className="contents"><dt className="text-xs">{label}</dt><dd className="font-mono text-ink-800">{r.params[k]}</dd></div>)}
+                  </dl>
+                  <p className="text-xs">Drafted by {r.createdBy?.name ?? 'system'}{r.approvedBy && <> · approved by {r.approvedBy.name}</>}</p>
+                  {r.testReport && (
+                    <div className="rounded-lg bg-slate-50 p-2 text-xs">
+                      <b>Test harness:</b> {r.testReport.total} past decisions replayed, {r.testReport.changed} would change.
+                      {Object.entries(r.testReport.transitions).map(([k, n]) => <span key={k} className="ml-2 rounded bg-white px-1.5 font-mono">{k}: {n}</span>)}
+                    </div>
+                  )}
+                  {shadow[r.id] && <div className="rounded-lg bg-blue-50 p-2 text-xs text-blue-800"><b>Shadow report:</b> {shadow[r.id].decisions} live decisions, {shadow[r.id].agree} agree, {shadow[r.id].disagree} disagree {Object.entries(shadow[r.id].disagreements).map(([k, n]) => <span key={k} className="ml-1 font-mono">{k}: {n}</span>)}</div>}
+                  <div className="flex flex-wrap gap-2">
+                    {r.status === 'DRAFT' && <Button onClick={() => act(`Test ${r.version}?`, 'Replays every stored decision with these thresholds and shows what would change. Nothing is changed.', 'Run test', () => post(`/rulesets/${r.id}/test`))}>Run test harness</Button>}
+                    {r.status === 'DRAFT' && <Button variant="primary" disabled={!r.testReport} onClick={() => act(`Submit ${r.version} for approval?`, 'Another credit-risk user must approve it.', 'Submit', () => post(`/rulesets/${r.id}/submit`))}>Submit for approval</Button>}
+                    {r.status === 'PENDING_APPROVAL' && !mine && <Button onClick={() => act(`Approve ${r.version} into shadow?`, 'It runs alongside the live ruleset on every new decision and records what it would have decided, without acting.', 'Approve to shadow', () => post(`/rulesets/${r.id}/approve`, { mode: 'SHADOW' }))}>Approve to shadow</Button>}
+                    {(r.status === 'PENDING_APPROVAL' || r.status === 'SHADOW') && !mine && <Button variant="primary" onClick={() => act(`Make ${r.version} live?`, 'New applications use it from now on. Applications already created keep their version.', 'Make live', () => post(`/rulesets/${r.id}/approve`, { mode: 'LIVE' }))}>Make live</Button>}
+                    {['DRAFT', 'PENDING_APPROVAL', 'SHADOW'].includes(r.status) && <Button variant="danger" onClick={() => act(`Reject ${r.version}?`, 'It can no longer be published.', 'Reject', () => post(`/rulesets/${r.id}/reject`))}>Reject</Button>}
+                    {mine && ['PENDING_APPROVAL', 'SHADOW'].includes(r.status) && <span className="text-xs">You drafted this; another credit-risk user must approve it.</span>}
+                  </div>
+                </div>
+              </Card>
+            );
+          })}
+        </div>
+        <div className="grid min-w-0 gap-4">
+          <Card title="Draft a change">
+            <form className="grid gap-2" onSubmit={draft} noValidate>
+              {FIELDS.map(({ k, label, hint }) => (
+                <div key={k}><label htmlFor={`f-${k}`} className="text-sm font-medium">{label}<Required /></label>
+                  <input id={`f-${k}`} inputMode="numeric" className={inputCls} value={form[k] ?? ''} onChange={(e) => setForm({ ...form, [k]: e.target.value })} required aria-required />
+                  {hint && <p className="text-xs">{hint}</p>}</div>
+              ))}
+              <div><label htmlFor="f-notes" className="text-sm font-medium">Why</label><textarea id="f-notes" rows={2} maxLength={1000} className={inputCls} value={notes} onChange={(e) => setNotes(e.target.value)} /></div>
+              <Button type="submit" variant="primary">Create draft</Button>
+            </form>
+          </Card>
+          <Card title="Configuration history">
+            <ol className="space-y-2 text-sm">{events.map((e) => <li key={e.id}><b className="text-ink-800">{e.action.replace(/_/g, ' ').toLowerCase()}</b> {typeof e.payload.version === 'string' && <span className="font-mono text-xs">{e.payload.version}</span>}<div className="text-xs">{e.actorLabel} · {new Date(e.createdAt).toLocaleString()}</div></li>)}</ol>
+          </Card>
+        </div>
+      </div>
+      <ConfirmDialog open={!!pending} title={pending?.title ?? ''} body={pending?.body} confirmLabel={pending?.label ?? ''} busy={busy} onConfirm={runPending} onCancel={() => setPending(null)} />
+    </Shell>
+  );
+}

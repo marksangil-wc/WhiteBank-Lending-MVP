@@ -35,6 +35,13 @@ Open http://localhost:3000, pick a seeded user (demo sign-in, no passwords).
 5. **Bureau outage** – an operations user sets bureau `outage`; Lea submits Maria → referred with `BUREAU_UNAVAILABLE`, not declined.
 6. **F6 auto-decline** – submit Ramon Cruz, ₱50,000 / 12 months → auto-declined `SANCTIONS_MATCH`, read-only for
    lending staff (422), and escalated. Diane Yu (Compliance): *AML escalations* → record a review note.
+7. **F3 branch-assisted** – Grace Lim (branch): assisted application for Liza Navarro, ₱300,000 / 36, *Save as draft*.
+   On the case: *Scan payslip* (OCR reads ₱58,000 vs ₱70,000 declared → mismatch), *Confirm income*, *Submit* →
+   referred `INCOME_MISMATCH`. Review continues as in F2.
+8. **F8 rule change** – Celia Ortiz (credit risk): *Rules and kill switch* → draft with auto-approve from 760, *Run test
+   harness* (shows which past decisions change), *Submit*. Rafael Gomez: *Approve to shadow* (new decisions show the
+   shadow outcome), then *Make live*; drafts created earlier keep ruleset-v1. *Pause automation* sends every new case
+   to manual review.
 
 ## Tests
 ```bash
@@ -47,9 +54,11 @@ Integration tests boot the real Nest app over HTTP against a throwaway PostgreSQ
 ## API (Swagger at `/docs`)
 | Step | Endpoint | Role |
 |---|---|---|
-| Create / submit | `POST /applications`, `POST /applications/:id/submit` | Loan officer |
+| Create / submit | `POST /applications`, `POST /applications/:id/submit` | Loan or branch officer |
 | Recommend | `POST /applications/:id/recommend` | Loan officer |
 | Information request | `POST /applications/:id/information/request`, `/information/receive` | Loan officer |
+| Payslip and income (F3) | `POST /applications/:id/documents/payslip`, `/verified-income` | Loan or branch officer |
+| Rules and kill switch (F8) | `GET/POST /rulesets`, `/rulesets/:id/test`, `/submit`, `/approve`, `/reject`, `/shadow-report`, `POST /products/:id/kill-switch`, `GET /config-events` | Credit risk |
 | AML escalations | `GET /compliance/escalations`, `POST /compliance/escalations/:id/review` | Compliance |
 | Offer and e-signature | `GET /applications/:id/offer`, `POST /applications/:id/offer/accept` | Loan officer (send) |
 | Approve / decline / escalate | `POST /applications/:id/decide`, `/escalate` | Approver |

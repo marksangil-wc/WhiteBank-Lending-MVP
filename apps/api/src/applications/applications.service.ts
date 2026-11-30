@@ -3,10 +3,13 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import { randomBytes } from 'crypto';
 import { DataSource, In } from 'typeorm';
 import {
-  BUREAU_PORT, BureauPort, KYC_AML_PORT, KycAmlPort, ProviderUnavailableError,
+  BUREAU_PORT, BureauPort, KYC_AML_PORT, KycAmlPort, OCR_PORT, PayslipOcrPort, ProviderUnavailableError,
 } from '@whitebank/contracts';
-import { ActivityEvent, Applicant, Application, Approval, ComplianceEscalation, DecisionRecord, InformationRequest, LoanProduct, Recommendation, User } from '../entities';
-import { decide, DecisionInputs, RULESET_VERSION, SCORECARD_VERSION } from '../decision/decision-engine';
+import Decimal from 'decimal.js';
+import { ServiceUnavailableException } from '@nestjs/common';
+import { RulesetsService } from '../rulesets/rulesets.service';
+import { ActivityEvent, Applicant, Application, Approval, ComplianceEscalation, DecisionRecord, DocumentExtraction, InformationRequest, LoanProduct, Recommendation, User } from '../entities';
+import { decide, DecisionInputs, RULESET_V1, SCORECARD_VERSION } from '../decision/decision-engine';
 import { AuthUser } from '../auth/auth.guard';
 import { VISIBLE_STATUSES } from '../workflow/state-machine';
 import { WorkflowService } from '../workflow/workflow.service';
@@ -22,6 +25,8 @@ export class ApplicationsService {
     private readonly workflow: WorkflowService,
     @Inject(BUREAU_PORT) private readonly bureau: BureauPort,
     @Inject(KYC_AML_PORT) private readonly aml: KycAmlPort,
+    @Inject(OCR_PORT) private readonly ocr: PayslipOcrPort,
+    private readonly rulesets: RulesetsService,
   ) {}
 
   async create(dto: CreateApplicationDto, user: AuthUser) {
@@ -32,12 +37,15 @@ export class ApplicationsService {
       if (!applicant) throw new BadRequestException('Unknown applicant');
       validateAgainstProduct(product, BigInt(dto.amountCentavos), dto.tenorMonths);
 
+      // In-flight applications keep the ruleset that was live when they were created (PRD F8).
+      const ruleset = await this.rulesets.live(m);
+      const channel = user.role === 'BRANCH_OFFICER' ? 'BRANCH' : 'STAFF';
       const app = await m.save(Application, m.create(Application, {
         reference: `WB-${randomBytes(4).toString('hex').toUpperCase()}`,
-        applicant, product, amountCentavos: dto.amountCentavos, tenorMonths: dto.tenorMonths,
+        applicant, product, amountCentavos: dto.amountCentavos, tenorMonths: dto.tenorMonths, channel, rulesetVersion: ruleset.version,
         purpose: dto.purpose, status: 'DRAFT', consentVersion: CONSENT_VERSION, consentGivenAt: new Date(), createdBy: { id: user.id } as User,
       }));
-      await this.workflow.log(m, app.id, user, 'APPLICATION_CREATED', null, 'DRAFT', { amountCentavos: dto.amountCentavos, tenorMonths: dto.tenorMonths, consentVersion: CONSENT_VERSION });
+      await this.workflow.log(m, app.id, user, 'APPLICATION_CREATED', null, 'DRAFT', { amountCentavos: dto.amountCentavos, tenorMonths: dto.tenorMonths, consentVersion: CONSENT_VERSION, channel, rulesetVersion: ruleset.version });
       return app;
     });
   }
@@ -50,6 +58,8 @@ export class ApplicationsService {
   async submit(id: string, user: AuthUser, asOf = new Date()) {
     const pre = await this.getVisible(id, user);
     if (pre.status !== 'DRAFT') throw new ConflictException(`Case is ${pre.status}; only drafts can be submitted`);
+    const scanned = await this.ds.getRepository(DocumentExtraction).findOne({ where: { applicationId: id }, order: { createdAt: 'DESC' } });
+    if (scanned && !pre.verifiedIncomeCentavos) throw new ConflictException('A payslip was scanned: confirm the verified income before submitting');
 
     const [bureau, aml] = await Promise.all([
       this.bureau.pull(pre.applicant.id).catch(unavailable),
@@ -73,10 +83,17 @@ export class ApplicationsService {
         autoApproveLimitCentavos: pre.product.autoApproveLimitCentavos,
         bureau: 'unavailable' in bureau ? bureau : { bureauScore: bureau.bureauScore, tradelines: bureau.tradelines, existingDefault: bureau.existingDefault, monthlyDebtCentavos: bureau.monthlyDebtCentavos },
         aml: 'unavailable' in aml ? aml : { sanctionsHit: aml.sanctionsHit, watchlist: aml.watchlist },
+        verifiedIncomeCentavos: pre.verifiedIncomeCentavos,
+        automationPaused: (await m.findOneByOrFail(LoanProduct, { id: pre.product.id })).automationPaused,
+        ruleset: await this.rulesets.byVersion(pre.rulesetVersion, m),
       };
       const result = decide(inputs);
+      // Shadow ruleset (PRD F8): computed on the same inputs and stored, never acted on.
+      const shadowParams = await this.rulesets.shadow(m);
+      const shadowResult = shadowParams && shadowParams.version !== inputs.ruleset!.version ? decide(inputs, shadowParams) : null;
       const record = await m.save(DecisionRecord, m.create(DecisionRecord, {
         application: { id } as Application, inputs: inputs as unknown as Record<string, unknown>, ...result,
+        shadow: shadowResult ? { version: shadowResult.rulesetVersion, outcome: shadowResult.outcome, score: shadowResult.score, reasonCodes: shadowResult.reasonCodes.map((r) => r.code) } : null,
       }));
       if (result.outcome === 'REFER') app.referredAt = new Date();
       await this.workflow.transition(m, app, OUTCOME_STATUS[result.outcome], 'SYSTEM', 'AUTOMATED_DECISION', {
@@ -90,6 +107,39 @@ export class ApplicationsService {
         await this.workflow.log(m, id, 'SYSTEM', 'COMPLIANCE_ESCALATED', app.status, app.status, { reason: 'SANCTIONS_MATCH' });
       }
       return { application: app, decision: record };
+    });
+  }
+
+  /** PRD F3: scan the borrower's payslip (simulated OCR) and flag a gap to declared income. */
+  async scanPayslip(id: string, user: AuthUser) {
+    const app = await this.getVisible(id, user);
+    if (app.status !== 'DRAFT') throw new ConflictException(`Case is ${app.status}; documents are captured on drafts`);
+    let extraction;
+    try { extraction = await this.ocr.extract(app.applicant.id); } catch (e) {
+      if (!(e instanceof ProviderUnavailableError)) throw e;
+      throw new ServiceUnavailableException({ statusCode: 503, error: 'OCR_UNAVAILABLE', message: 'The OCR service did not respond. Scan the payslip again.' });
+    }
+    const declared = new Decimal(app.applicant.monthlyIncomeCentavos);
+    const live = await this.rulesets.byVersion(app.rulesetVersion);
+    const mismatch = declared.isZero() || new Decimal(extraction.monthlyIncomeCentavos).minus(declared).abs().div(declared).gt(new Decimal(live.incomeMismatchBps).div(10000));
+    return this.ds.transaction(async (m) => {
+      const row = await m.save(DocumentExtraction, m.create(DocumentExtraction, { applicationId: id, documentType: 'PAYSLIP', extraction, mismatch, capturedBy: { id: user.id } as User }));
+      await this.workflow.log(m, id, user, 'PAYSLIP_SCANNED', 'DRAFT', 'DRAFT', { extractedIncomeCentavos: extraction.monthlyIncomeCentavos, mismatch, source: extraction.source });
+      return row;
+    });
+  }
+
+  /** PRD F3: staff confirm the verified income figure; the decision uses it and refers a mismatch. */
+  async confirmIncome(id: string, monthlyIncomeCentavos: string, user: AuthUser) {
+    await this.getVisible(id, user);
+    return this.ds.transaction(async (m) => {
+      const app = await m.findOne(Application, { where: { id }, lock: { mode: 'pessimistic_write' }, loadEagerRelations: false });
+      if (!app || app.status !== 'DRAFT') throw new ConflictException(`Case is ${app?.status}; income is confirmed on drafts`);
+      if (!(await m.count(DocumentExtraction, { where: { applicationId: id } }))) throw new ConflictException('Scan a payslip before confirming income');
+      app.verifiedIncomeCentavos = monthlyIncomeCentavos;
+      await m.save(Application, app);
+      await this.workflow.log(m, id, user, 'INCOME_VERIFIED', 'DRAFT', 'DRAFT', { verifiedIncomeCentavos: monthlyIncomeCentavos });
+      return app;
     });
   }
 
@@ -107,15 +157,16 @@ export class ApplicationsService {
 
   async detail(id: string, user: AuthUser) {
     const app = await this.getVisible(id, user);
-    const [decisions, recommendations, approvals, activity, informationRequests, escalation] = await Promise.all([
+    const [decisions, recommendations, approvals, activity, informationRequests, escalation, documents] = await Promise.all([
       this.ds.getRepository(DecisionRecord).find({ where: { application: { id } }, order: { createdAt: 'DESC' } }),
       this.ds.getRepository(Recommendation).find({ where: { application: { id } }, relations: { preparedBy: true }, order: { createdAt: 'DESC' } }),
       this.ds.getRepository(Approval).find({ where: { application: { id } }, relations: { decidedBy: true }, order: { createdAt: 'DESC' } }),
       this.ds.getRepository(ActivityEvent).find({ where: { applicationId: id }, order: { createdAt: 'ASC' } }),
       this.ds.getRepository(InformationRequest).find({ where: { applicationId: id }, order: { requestedAt: 'ASC' } }),
       this.ds.getRepository(ComplianceEscalation).findOne({ where: { applicationId: id } }),
+      this.ds.getRepository(DocumentExtraction).find({ where: { applicationId: id }, order: { createdAt: 'ASC' } }),
     ]);
-    return { application: app, decisions, recommendations, approvals, activity, informationRequests, escalation };
+    return { application: app, decisions, recommendations, approvals, activity, informationRequests, escalation, documents };
   }
 
   /** Re-runs the engine on the stored inputs and reports whether the stored outcome is reproduced. */
@@ -123,10 +174,12 @@ export class ApplicationsService {
     await this.getVisible(id, user);
     const rec = await this.ds.getRepository(DecisionRecord).findOne({ where: { id: decisionId, application: { id } } });
     if (!rec) throw new NotFoundException('Decision not found');
-    if (rec.rulesetVersion !== RULESET_VERSION || rec.scorecardVersion !== SCORECARD_VERSION) {
-      return { reproducible: false, reason: `Stored with ${rec.rulesetVersion}/${rec.scorecardVersion}; running ${RULESET_VERSION}/${SCORECARD_VERSION}` };
+    // The ruleset thresholds are stored in the inputs, so any ruleset version reproduces; only a scorecard change can't.
+    if (rec.scorecardVersion !== SCORECARD_VERSION) {
+      return { reproducible: false, reason: `Stored with ${rec.scorecardVersion}; running ${SCORECARD_VERSION}` };
     }
-    const again = decide(rec.inputs as unknown as DecisionInputs);
+    const inputs = rec.inputs as unknown as DecisionInputs;
+    const again = decide(inputs, inputs.ruleset ?? RULESET_V1);
     const same = again.outcome === rec.outcome && again.score === rec.score && JSON.stringify(again.reasonCodes) === JSON.stringify(rec.reasonCodes);
     return { reproducible: same, stored: { outcome: rec.outcome, score: rec.score }, rerun: { outcome: again.outcome, score: again.score } };
   }

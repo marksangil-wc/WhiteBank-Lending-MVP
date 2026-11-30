@@ -107,7 +107,11 @@ export function gradeFor(score: number): string {
  */
 export function decide(input: DecisionInputs, params: RulesetParams = input.ruleset ?? RULESET_V1): DecisionResult {
   const result = evaluate(input, params);
-  if (!input.automationPaused || result.outcome === 'REFER') return result;
+  if (!input.automationPaused) return result;
+  // Already referred: show that automation is paused in the rule table (reason codes unchanged, so it reproduces).
+  if (result.outcome === 'REFER') {
+    return { ...result, ruleResults: [...result.ruleResults, { code: 'KILL_SWITCH', name: 'Automatic decisions enabled', outcome: 'REFER', detail: 'Paused (case was referred anyway)' }] };
+  }
   if (result.reasonCodes.some((r) => HARD_DECLINES.has(r.code))) return result;
   return {
     ...result, outcome: 'REFER',

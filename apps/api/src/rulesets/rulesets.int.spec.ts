@@ -166,8 +166,14 @@ describe('Rule change with maker-checker, shadow mode and kill switch — PRD F8
     await h.ds.query(`UPDATE "rulesets" SET "params" = "params" - 'ltvCapBps' WHERE "status" = 'LIVE'`);
     const qr = h.ds.createQueryRunner();
     try { await new BackfillLtvCap1796040000000().up(qr); } finally { await qr.release(); }
-    const [row] = await h.ds.query(`SELECT "params" FROM "rulesets" WHERE "status" = 'LIVE'`);
+    const [row] = await h.ds.query(`SELECT "params", "version" FROM "rulesets" WHERE "status" = 'LIVE'`);
     expect(row.params.ltvCapBps).toBe(8000);
+    // ...and records what it changed in the configuration history
+    const events = await http().get('/config-events').set(as(risk)).expect(200);
+    expect(events.body.find((e: { action: string; payload: { version?: string } }) => e.action === 'RULESET_LTV_BACKFILLED' && e.payload.version === row.version)).toBeTruthy();
+    // products show the ruleset new applications use
+    const products = await http().get('/products').set(as(officer)).expect(200);
+    expect(products.body.every((p: { rulesetVersion: string }) => p.rulesetVersion === row.version)).toBe(true);
   });
 
   it('rejects invalid thresholds and non-credit-risk users', async () => {

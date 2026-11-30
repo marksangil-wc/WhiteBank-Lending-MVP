@@ -145,6 +145,13 @@ describe('decide — kill switch (PRD F8)', () => {
     expect(r.outcome).toBe('REFER');
     expect(r.reasonCodes.map((c) => c.code)).toEqual(['DTI_ABOVE_CAP', 'AUTOMATION_PAUSED']);
   });
+  it('regression: a case referred anyway shows the paused switch in the rule table, reason codes unchanged', () => {
+    const joel = base({ automationPaused: true, bureau: { bureauScore: 642, tradelines: 1, existingDefault: false, monthlyDebtCentavos: PHP(3_000) } });
+    const r = decide(joel);
+    expect(r.outcome).toBe('REFER');
+    expect(r.ruleResults.at(-1)).toMatchObject({ code: 'KILL_SWITCH', outcome: 'REFER' });
+    expect(r.reasonCodes.map((c) => c.code)).not.toContain('AUTOMATION_PAUSED');
+  });
   it('never softens a sanctions decline', () => {
     expect(decide(base({ automationPaused: true, aml: { sanctionsHit: true, watchlist: ['X'] } })).outcome).toBe('AUTO_DECLINE');
   });

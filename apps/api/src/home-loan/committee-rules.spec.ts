@@ -12,6 +12,11 @@ describe('committee rules', () => {
     expect(committeeOutcome([v('A', 'DECLINE'), v('B', 'DECLINE'), v('C', 'APPROVE')], 3)).toBe('DECLINED');
     expect(committeeOutcome([v('A', 'APPROVE'), v('B', 'DECLINE')], 2)).toBe('DECLINED');
   });
+  it('regression: lists an identical condition once, with every member who set it', () => {
+    expect(combinedConditions([v('Ana', 'APPROVE', 'Insure the unit'), v('Sam', 'APPROVE', 'Insure the unit'), v('Paolo', 'APPROVE', ' Insure the unit ')]))
+      .toBe('- Insure the unit (Ana, Sam, Paolo)');
+  });
+
   it('keeps only approving members’ conditions', () => {
     expect(combinedConditions([v('A', 'APPROVE', 'Lien before release'), v('B', 'DECLINE', 'ignored'), v('C', 'APPROVE')])).toBe('- Lien before release (A)');
     expect(combinedConditions([v('A', 'APPROVE')])).toBeNull();

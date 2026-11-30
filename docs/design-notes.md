@@ -202,9 +202,9 @@ state) and writes an `ActivityEvent` with actor, from, to, time and payload in t
 | Escalated cases | only an approver whose limit covers the amount may decide (approve **or** decline) | `review.int.spec.ts` |
 | Compliance | read-only role: sees all cases, no route lets it act on one; only it can list/review escalations; sanctions and age declines are read-only for lending staff | `compliance.int.spec.ts` |
 | Rule changes | `RulesetsService`: only the drafter tests/submits/withdraws a draft; the drafter cannot approve or reject it once submitted; the shadow approver cannot also make it live (so going live takes three people); a partial unique index allows one LIVE and one SHADOW even under concurrent approvals; shadow and test harness compare thresholds with automation on; every change in `config_events` | `rulesets.int.spec.ts`, `validate-params.spec.ts` |
-| Intake (F4) | officer roles only; 64 KB / 200-row cap; 10 uploads/min per client; duplicate rows only name applications the uploader may see; no payslip processing before consent; duplicate rule under an applicant row lock; intake drafts can't be submitted without recorded consent | `intake.int.spec.ts` |
+| Intake (F4) | officer roles only; 64 KB / 200-row cap; 10 uploads/min per client; duplicate rows name the other application only to viewers whose role may see it (decided when the batch is read); no payslip processing before consent; duplicate rule under an applicant row lock; intake drafts can't be submitted without recorded consent | `intake.int.spec.ts` |
 | Committee (F5) | one vote per member (unique index), recommender can't vote, case locked per vote so concurrent final votes give one outcome; LTV cap in the versioned ruleset (inherited by drafts, backfilled on older databases) and enforced on counter-offers | `home-loan.int.spec.ts`, `ltv.spec.ts` |
-| Collections (F7) | contact hours and daily cap enforced server-side under a case lock; restructure and write-off maker-checker within authority, mutually exclusive while pending, and a write-off re-checked against the core at approval (stale ones are closed); case list paged (max 200) with allow-listed filters; rebook idempotent and reconciled to the centavo; demo servicing controls ops-only and demo-mode-only | `collections.int.spec.ts`, `delinquency.spec.ts` |
+| Collections (F7) | contact hours and daily cap enforced server-side under a case lock; restructure and write-off maker-checker within authority, mutually exclusive while pending, and a write-off re-checked against the core at approval (closed if the principal changed or it fell below 90+ DPD; amount refreshed if only arrears interest moved); case list paged (max 200) with allow-listed filters; rebook idempotent and reconciled to the centavo; demo servicing controls ops-only and demo-mode-only | `collections.int.spec.ts`, `delinquency.spec.ts` |
 | Applicant data | `GET /applicants` loan officers only, picker fields only | `security.int.spec.ts` |
 | Abuse and exposure | helmet headers; rate limit (sign-in 20/min); Swagger off in production; DB bound to localhost; `pnpm audit` clean | `security.int.spec.ts` |
 | Demo-only features | passwordless sign-in and `PUT /simulation` (ops only) exist only while `DEMO_MODE` is not `false` | `security.int.spec.ts` |
@@ -275,6 +275,7 @@ tenure, DTI and file depth); scorecard *points* are still code (`scorecard-v2`),
   return messier data.
 - Single tenant, no field-level encryption of personal data.
 - Large overrides do not require a second approver (PRD §8).
+- The F2 statement analysis informs the reviewer; it does not change the stored decision or `verifiedIncomeCentavos` (an F3 input captured before the decision).
 - New F4/F5/F7 tables reference their parent rows by id without database foreign keys (module isolation); integrity is enforced in the services.
 - Loan officers share one queue and can act on each other's cases; there is no case assignment (PRD WF-002).
 
@@ -289,7 +290,7 @@ tenure, DTI and file depth); scorecard *points* are still code (`scorecard-v2`),
 
 ## Appendix: how to verify
 
-- `pnpm test`: 246 API tests (unit + integration against a real embedded PostgreSQL) and 18 web tests.
+- `pnpm test`: 257 API tests (unit + integration against a real embedded PostgreSQL) and 18 web tests.
 - F1 as in the PRD: Maria, ₱150,000 / 24 months → score 742 (A), auto-approved → offer ₱7,930.66/month signed →
   checklist passes → booked by two operations users → ₱150,000 disbursed; reconciliation all passing.
 - Rule-to-test map: section 5. Demo script: `README.md`.

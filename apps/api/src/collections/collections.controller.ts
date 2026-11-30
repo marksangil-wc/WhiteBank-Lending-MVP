@@ -78,7 +78,7 @@ export class CollectionsDemoController {
     assertDemo();
     const accounts = await this.ds.getRepository(LoanAccount).createQueryBuilder('la')
       .innerJoin(Application, 'a', 'a.id = la."applicationId"').where('a.status IN (:...s)', { s: ['BOOKED', 'DISBURSED'] })
-      .orderBy('la."createdAt"', 'DESC').take(200).getMany();
+      .orderBy('la.createdAt', 'DESC').limit(200).getMany(); // limit, not take: take() + this join breaks TypeORM's paging query
     const apps = await this.ds.getRepository(Application).findBy({ id: In(accounts.map((a) => a.applicationId)) });
     return {
       asOf: await this.servicing.asOf(),

@@ -16,7 +16,9 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     window.location.href = '/sign-in';
   }
   if (!res.ok) {
-    const message = Array.isArray(body.message) ? body.message.join('; ') : body.message ?? res.statusText;
+    const message = res.status === 429
+      ? 'Too many requests. Wait a minute and try again.'
+      : Array.isArray(body.message) ? body.message.join('; ') : body.message ?? res.statusText;
     throw new ApiError(res.status, message, typeof body.error === 'string' ? body.error : undefined);
   }
   return body as T;

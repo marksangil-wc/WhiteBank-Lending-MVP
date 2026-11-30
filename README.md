@@ -23,6 +23,11 @@ pnpm dev            # api :4000 (Swagger at /docs), web :3000
 ```
 Open http://localhost:3000, pick a seeded user (demo sign-in, no passwords).
 
+Before recording a demo, reset to a clean seeded database (local databases only, refuses otherwise), then restart the API:
+```bash
+pnpm db:reset-demo
+```
+
 ## Demo script
 1. **F1** – Lea Officer: new application, Maria Santos, ₱150,000 / 24 months, tick borrower consent → auto-approved,
    score 742 (A). Lea: *Send for e-signature* (disclosure: ₱7,930.66/month, 26.82% effective). Oscar Ops: checklist
@@ -35,7 +40,7 @@ Open http://localhost:3000, pick a seeded user (demo sign-in, no passwords).
    Set core back to `ok`, press Confirm again → booked with the same core loan. Case history shows both.
 5. **Bureau outage** – an operations user sets bureau `outage`; Lea submits Maria → referred with `BUREAU_UNAVAILABLE`, not declined.
 6. **F6 auto-decline** – submit Ramon Cruz, ₱50,000 / 12 months → auto-declined `SANCTIONS_MATCH`, read-only for
-   lending staff (422), and escalated. Diane Yu (Compliance): *AML escalations* → record a review note.
+   lending staff (any recommendation returns 422), and escalated. Diane Yu (Compliance): *AML escalations* → record a review note.
 7. **F3 branch-assisted** – Grace Lim (branch): assisted application for Liza Navarro, ₱300,000 / 36, *Save as draft*.
    On the case: *Scan payslip* (OCR reads ₱58,000 vs ₱70,000 declared → mismatch), *Confirm income*, *Submit* →
    referred `INCOME_MISMATCH`. Review continues as in F2.

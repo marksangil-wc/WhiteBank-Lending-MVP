@@ -13,7 +13,8 @@
     "db:up": "docker compose up -d db",
     "db:migrate": "pnpm --filter @whitebank/api migration:run",
     "db:seed": "pnpm --filter @whitebank/api seed",
-    "db:local": "pnpm --filter @whitebank/api db:local"
+    "db:local": "pnpm --filter @whitebank/api db:local",
+    "db:reset-demo": "pnpm --filter @whitebank/api db:reset-demo"
   },
   "devDependencies": {
     "turbo": "^2.3.3",

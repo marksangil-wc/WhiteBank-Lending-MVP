@@ -12,7 +12,14 @@ export function committeeOutcome(votes: Array<Pick<VoteLine, 'vote'>>, quorum: n
 
 /** Conditions from the approving members, one per line, in voting order. */
 export function combinedConditions(votes: VoteLine[]): string | null {
-  const lines = votes.filter((v) => v.vote === 'APPROVE' && v.conditions).map((v) => `- ${v.conditions} (${v.memberName})`);
+  // The same condition from several members is listed once, with everyone who set it.
+  const byText = new Map<string, string[]>();
+  for (const v of votes) {
+    if (v.vote !== 'APPROVE' || !v.conditions) continue;
+    const key = v.conditions.trim();
+    byText.set(key, [...(byText.get(key) ?? []), v.memberName]);
+  }
+  const lines = [...byText].map(([text, names]) => `- ${text} (${names.join(', ')})`);
   return lines.length ? lines.join('\n') : null;
 }
 

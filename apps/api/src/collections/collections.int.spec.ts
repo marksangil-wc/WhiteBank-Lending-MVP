@@ -262,8 +262,9 @@ describe('Collections F7 (integration)', () => {
     const blocked = await http().post(`/collections/cases/${id}/restructure`).set(as(collector)).send({ tenorMonths: 24, reason: 'Try a longer term' }).expect(409);
     expect(blocked.body.error).toBe('WRITE_OFF_PENDING');
 
-    // The loan changes after the recommendation: a partial payment lowers what is owed.
-    await http().post(`/collections/demo/loans/${loan.accountNumber}/payments`).set(as(ops)).send({ amountCentavos: '100000' }).expect(201);
+    // The loan changes after the recommendation: a payment big enough to clear the arrears interest also pays
+    // down principal (payments go to interest first), so the recommended figure no longer holds.
+    await http().post(`/collections/demo/loans/${loan.accountNumber}/payments`).set(as(ops)).send({ amountCentavos: '1000000' }).expect(201);
     const r = await http().post(`/collections/cases/${id}/write-off/approve`).set(as(senior)).expect(201);
     expect(r.body).toMatchObject({ stale: true, writeOff: { status: 'REJECTED' }, case: { status: 'OPEN' } });
 
@@ -271,6 +272,29 @@ describe('Collections F7 (integration)', () => {
     await http().post(`/collections/cases/${id}/restructure`).set(as(collector)).send({ tenorMonths: 24, reason: 'Longer term' }).expect(201);
     const wo = await http().post(`/collections/cases/${id}/write-off`).set(as(collector)).send({ reason: 'Changed mind' }).expect(409);
     expect(wo.body.error).toBe('RESTRUCTURE_PENDING');
+    await setAsOf('2026-11-30');
+  });
+
+  it('regression: the servicing demo loan list loads (it returned 500)', async () => {
+    await bookedLoan([1]);
+    const r = await http().get('/collections/demo/loans').set(as(ops)).expect(200);
+    expect(r.body.loans.length).toBeGreaterThan(0);
+    expect(r.body.loans[0]).toMatchObject({ accountNumber: expect.stringMatching(/^SIM-LN-/), borrowerName: expect.any(String) });
+  });
+
+  it('regression: more missed instalments refresh a pending write-off instead of superseding it', async () => {
+    const loan = await bookedLoan([1, 2, 3, 4]);
+    await setAsOf(plusDays(loan.firstDue, 91));
+    await run().expect(201);
+    const id = (await caseFor(loan.accountNumber)).id;
+    const w = (await http().post(`/collections/cases/${id}/write-off`).set(as(collector)).send({ reason: 'No contact for 90 days' }).expect(201)).body;
+    // The next instalment falls due and is missed: arrears interest grows, principal doesn't change.
+    await http().post(`/collections/demo/loans/${loan.accountNumber}/missed`).set(as(ops)).send({ seqs: [5] }).expect(201);
+    await setAsOf(plusDays(loan.firstDue, 125));
+    const ok = await http().post(`/collections/cases/${id}/write-off/approve`).set(as(senior)).expect(201);
+    expect(ok.body.stale).toBeUndefined();
+    expect(ok.body.case.status).toBe('WRITTEN_OFF');
+    expect(BigInt(ok.body.writeOff.amountCentavos)).toBeGreaterThan(BigInt(w.amountCentavos));
     await setAsOf('2026-11-30');
   });
 

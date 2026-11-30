@@ -31,5 +31,5 @@ export class IntakeController {
   list() { return this.svc.list(); }
 
   @Roles('LOAN_OFFICER', 'BRANCH_OFFICER') @Get(':id')
-  get(@Param('id', ParseUUIDPipe) id: string) { return this.svc.get(id); }
+  get(@Param('id', ParseUUIDPipe) id: string, @Req() r: Req) { return this.svc.get(id, r.user); }
 }

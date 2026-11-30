@@ -5,6 +5,8 @@ import { Application, Approval, DecisionRecord, Recommendation, User } from '../
 import { AuthUser } from '../auth/auth.guard';
 import { ApplicationsService, validateAgainstProduct } from '../applications/applications.service';
 import { assertCounterOfferWithinLtv } from '../home-loan/secured';
+import { RulesetsService } from '../rulesets/rulesets.service';
+import { RULESET_V1 } from '../decision/decision-engine';
 import { WorkflowService } from '../workflow/workflow.service';
 import { ApproveDto, EscalateDto, RecommendDto } from './dto';
 import { assertMakerChecker, assertNoHardDecline, assertWithinAuthority, checkApproverOverride, checkRecommendationOverride } from './review-rules';
@@ -15,6 +17,7 @@ export class ReviewService {
     @InjectDataSource() private readonly ds: DataSource,
     private readonly workflow: WorkflowService,
     private readonly apps: ApplicationsService,
+    private readonly rulesets: RulesetsService,
   ) {}
 
   async recommend(id: string, dto: RecommendDto, user: AuthUser) {
@@ -28,7 +31,9 @@ export class ReviewService {
       const { isOverride } = checkRecommendationOverride(decision, dto.action, dto.overrideReasonCode, dto.note);
       if (dto.action === 'COUNTER_OFFER') {
         validateAgainstProduct(app.product, BigInt(dto.counterAmountCentavos!), dto.counterTenorMonths!);
-        const cap = (decision.inputs as { ruleset?: { ltvCapBps?: number } }).ruleset?.ltvCapBps;
+        // Decisions made before F5 stored no cap: fall back to the ruleset's (backfilled) cap, then the policy default.
+        const cap = (decision.inputs as { ruleset?: { ltvCapBps?: number } }).ruleset?.ltvCapBps
+          ?? (await this.rulesets.byVersion(decision.rulesetVersion, m)).ltvCapBps ?? RULESET_V1.ltvCapBps;
         await assertCounterOfferWithinLtv(m, app, dto.counterAmountCentavos!, cap);
       }
 

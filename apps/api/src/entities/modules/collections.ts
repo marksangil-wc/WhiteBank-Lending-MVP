@@ -137,6 +137,8 @@ export class RestructureProposal {
 export class WriteOff {
   @PrimaryGeneratedColumn('uuid') id!: string;
   @Index() @Column() caseId!: string;
+  /** Outstanding principal when recommended; staleness is judged on it (arrears interest moves as instalments are missed). */
+  @Column({ type: 'bigint', nullable: true }) principalCentavos!: string | null;
   @Column({ type: 'varchar' }) status!: 'RECOMMENDED' | 'APPROVED' | 'REJECTED';
   @Column({ ...centavos }) amountCentavos!: string;
   @Column({ type: 'text' }) reason!: string;

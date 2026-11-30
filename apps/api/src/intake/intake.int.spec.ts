@@ -69,6 +69,17 @@ describe('Email or file intake — PRD F4 (integration)', () => {
     await http().post(`/applications/${id}/withdraw`).set(as(officer)).send({ reason: 'Test cleanup' }).expect(201); // leave Joel with no open application
   });
 
+  it('regression: duplicate details are decided per viewer when a batch is read', async () => {
+    const r = await upload(officer, `${HEADER}\nLiza Navarro,1988-07-30,90000,12,Clinic\n`).expect(201);
+    const appId = r.body.rows[0].applicationId as string;
+    await h.ds.query(`UPDATE "applications" SET "status" = 'OFFER_ACCEPTED' WHERE "id" = $1`, [appId]); // hidden from branch officers
+    const dup = await upload(officer, `${HEADER}\nLiza Navarro,1988-07-30,90000,12,Clinic again\n`).expect(201);
+    expect(dup.body.rows[0].errors[0]).toMatch(/\(WB-[0-9A-F]+, OFFER_ACCEPTED\)/); // the loan officer may see it
+    const asBranch = await http().get(`/intake/batches/${dup.body.batch.id}`).set(as(branch)).expect(200);
+    expect(asBranch.body.rows[0]).toMatchObject({ applicationId: null, applicationReference: null, errors: ['Already has an open application for this product'] });
+    await h.ds.query(`UPDATE "applications" SET "status" = 'WITHDRAWN' WHERE "id" = $1`, [appId]); // leave Liza with no open application
+  });
+
   it('regression: a duplicate row hides an application the uploader cannot see', async () => {
     // Make Bea's open application one a branch officer can't see (booking stage).
     const r = await upload(officer, `${HEADER}\nBea Ramirez,1991-03-14,90000,12,Laptop\n`).expect(201);

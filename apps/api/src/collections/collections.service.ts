@@ -343,16 +343,17 @@ export class CollectionsService {
     return this.ds.transaction(async (m) => {
       const c = await this.lockCase(m, id);
       if (c.status !== 'OPEN') throw new ConflictException(`Case is ${c.status}; only open cases can be written off`);
-      if (d.dpd < WRITE_OFF_MIN_DPD) {
-        throw new ConflictException({ statusCode: 409, error: 'NOT_ELIGIBLE', message: `Write-off needs ${WRITE_OFF_MIN_DPD}+ days past due (90+ bucket); this loan is ${d.dpd} days past due.` });
-      }
+      // A pending alternative decision is checked before eligibility: it is the more fundamental conflict.
       if (await m.count(WriteOff, { where: { caseId: id, status: 'RECOMMENDED' } })) throw new ConflictException('A write-off is already awaiting approval on this case');
       if (await m.count(RestructureProposal, { where: { caseId: id, status: 'PENDING' } })) {
         throw new ConflictException({ statusCode: 409, error: 'RESTRUCTURE_PENDING', message: 'A restructure is awaiting approval on this case; decide it before recommending a write-off.' });
       }
+      if (d.dpd < WRITE_OFF_MIN_DPD) {
+        throw new ConflictException({ statusCode: 409, error: 'NOT_ELIGIBLE', message: `Write-off needs ${WRITE_OFF_MIN_DPD}+ days past due (90+ bucket); this loan is ${d.dpd} days past due.` });
+      }
       const amount = d.outstandingPrincipalCentavos + d.arrearsInterestCentavos;
       const w = await m.save(WriteOff, m.create(WriteOff, {
-        caseId: id, status: 'RECOMMENDED', amountCentavos: amount.toString(), reason, recommendedById: user.id, recommendedByName: user.name,
+        caseId: id, status: 'RECOMMENDED', amountCentavos: amount.toString(), principalCentavos: d.outstandingPrincipalCentavos.toString(), reason, recommendedById: user.id, recommendedByName: user.name,
         decidedById: null, decidedByName: null, decisionNote: null, decidedAt: null,
       }));
       await this.log(m, c, user, 'COLLECTION_WRITE_OFF_RECOMMENDED', { writeOffId: w.id, amountCentavos: w.amountCentavos, dpd: d.dpd, reason });
@@ -372,13 +373,20 @@ export class CollectionsService {
       if (decision === 'APPROVE') {
         await this.assertChecker(w.recommendedById, w.amountCentavos, user, 'recommended this write-off', m);
         if (c.status !== 'OPEN') throw new ConflictException(`Case is ${c.status}`);
-        // A recommendation goes stale if the loan cured, was restructured or paid down since: never approve an old figure.
+        // Stale if the loan is no longer 90+ DPD or its principal changed (paid down, restructured). Interest moving into
+        // arrears as more instalments are missed is expected: the amount is refreshed to today's figure instead.
         const current = now!.outstandingPrincipalCentavos + now!.arrearsInterestCentavos;
-        if (now!.dpd < WRITE_OFF_MIN_DPD || current.toString() !== w.amountCentavos) {
+        const principalChanged = w.principalCentavos !== null ? w.principalCentavos !== now!.outstandingPrincipalCentavos.toString() : current.toString() !== w.amountCentavos;
+        if (now!.dpd < WRITE_OFF_MIN_DPD || principalChanged) {
           Object.assign(w, { status: 'REJECTED', decidedById: user.id, decidedByName: user.name, decidedAt: new Date(), decisionNote: 'Superseded: the loan changed since the recommendation' });
           await m.save(WriteOff, w);
           await this.log(m, c, user, 'COLLECTION_WRITE_OFF_SUPERSEDED', { writeOffId: w.id, recommendedCentavos: w.amountCentavos, currentCentavos: current.toString(), dpd: now!.dpd });
           return { stale: true, writeOff: w, case: c, message: `The recommendation is out of date (now ${now!.dpd} days past due, ${peso(current)} outstanding). It was closed; recommend again if still appropriate.` };
+        }
+        if (current.toString() !== w.amountCentavos) {
+          await this.assertChecker(w.recommendedById, current.toString(), user, 'recommended this write-off', m);
+          await this.log(m, c, user, 'COLLECTION_WRITE_OFF_AMOUNT_REFRESHED', { writeOffId: w.id, fromCentavos: w.amountCentavos, toCentavos: current.toString() });
+          w.amountCentavos = current.toString();
         }
       } else if (w.recommendedById === user.id) {
         throw new ForbiddenException('Maker-checker: you recommended this write-off');

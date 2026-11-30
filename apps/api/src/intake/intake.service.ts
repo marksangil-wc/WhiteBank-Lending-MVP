@@ -9,6 +9,8 @@ import { ApplicationsService, productLimitErrors } from '../applications/applica
 import { headerIndex, MAX_ROWS, parseCsv, readRow, RowFields } from './parse';
 import { VISIBLE_STATUSES } from '../workflow/state-machine';
 
+const DUPLICATE_MESSAGE = 'Already has an open application for this product';
+
 /** Intake files apply for the standard personal loan; the product is not a column in the file. */
 export const INTAKE_PRODUCT_CODE = 'PL-STD';
 /** An application in any other status is still open, so a second one for the same borrower is a duplicate (PRD INT-007). */
@@ -46,7 +48,7 @@ export class IntakeService {
       await m.update(IntakeBatch, { id: batch.id }, { createdCount: counts.CREATED, duplicateCount: counts.DUPLICATE, invalidCount: counts.INVALID });
       return batch.id;
     });
-    return this.get(batchId);
+    return this.get(batchId, user);
   }
 
   private async processRow(m: EntityManager, record: string[], idx: ReturnType<typeof headerIndex>, product: LoanProduct, user: AuthUser, batchId: string) {
@@ -63,15 +65,8 @@ export class IntakeService {
     const open = await m.findOne(Application, {
       where: { applicant: { id: applicant.id }, product: { id: product.id }, status: Not(In(CLOSED)) }, loadEagerRelations: false, order: { createdAt: 'ASC' },
     });
-    if (open) {
-      // Only name the other application if the uploader's role could see it anyway (no leak past VISIBLE_STATUSES).
-      const visible = VISIBLE_STATUSES[user.role].includes(open.status);
-      return {
-        status: 'DUPLICATE' as const, parsed,
-        errors: [visible ? `Already has an open application (${open.reference}, ${open.status})` : 'Already has an open application for this product'],
-        applicationId: visible ? open.id : null,
-      };
-    }
+    // The stored row keeps only a neutral message and the id; reference and status are added per viewer on read.
+    if (open) return { status: 'DUPLICATE' as const, parsed, errors: [DUPLICATE_MESSAGE], applicationId: open.id };
 
     const app = await this.applications.insertDraft(m, {
       applicant, product, amountCentavos: fields.amountCentavos as string, tenorMonths: fields.tenorMonths as number, purpose: fields.purpose,
@@ -92,13 +87,27 @@ export class IntakeService {
     return this.ds.getRepository(IntakeBatch).find({ order: { createdAt: 'DESC' }, take: 50 });
   }
 
-  async get(id: string) {
+  /**
+   * Batch rows as a given user may see them: a duplicate names the other application (reference and status)
+   * only if the viewer's role can see that application, so batches never leak cases past VISIBLE_STATUSES.
+   */
+  private async present(rows: IntakeRow[], viewer: AuthUser) {
+    const ids = rows.map((r) => r.applicationId).filter((x): x is string => !!x);
+    const apps = ids.length ? await this.ds.getRepository(Application).find({ where: { id: In(ids) }, loadEagerRelations: false }) : [];
+    const byId = new Map(apps.map((a) => [a.id, a]));
+    return rows.map((r) => {
+      const app = r.applicationId ? byId.get(r.applicationId) : undefined;
+      const visible = !!app && VISIBLE_STATUSES[viewer.role].includes(app.status);
+      const errors = r.status === 'DUPLICATE' && visible ? [`Already has an open application (${app!.reference}, ${app!.status})`] : r.errors;
+      return { ...r, errors, applicationId: visible ? r.applicationId : null, applicationReference: visible ? app!.reference : null };
+    });
+  }
+
+  async get(id: string, viewer: AuthUser) {
     const batch = await this.ds.getRepository(IntakeBatch).findOne({ where: { id } });
     if (!batch) throw new NotFoundException('Batch not found');
     const rows = await this.ds.getRepository(IntakeRow).find({ where: { batch: { id } }, order: { rowNumber: 'ASC' } });
-    const ids = rows.map((r) => r.applicationId).filter((x): x is string => !!x);
-    const apps = ids.length ? await this.ds.getRepository(Application).find({ where: { id: In(ids) }, loadEagerRelations: false }) : [];
-    const ref = new Map(apps.map((a) => [a.id, a.reference]));
-    return { batch, rows: rows.map((r) => ({ ...r, applicationReference: r.applicationId ? ref.get(r.applicationId) ?? null : null })) };
+    return { batch, rows: await this.present(rows, viewer) };
   }
+
 }

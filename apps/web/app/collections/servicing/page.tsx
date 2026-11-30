@@ -1,10 +1,12 @@
 'use client';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Shell } from '@/components/shell';
-import { Alert, Button, Card, inputCls, Required, useConfirm } from '@/components/ui';
+import { Alert, Button, Card, inputCls, PageHeader, Pill, Required, useConfirm } from '@/components/ui';
 import { api } from '@/lib/api';
-import type { Snapshot } from '@/lib/collections';
+import type { SLine, Snapshot } from '@/lib/collections';
 import { peso, pesosToCentavos } from '@/lib/money';
+
+const LINE_TONE: Record<NonNullable<SLine['status']>, 'ok' | 'bad' | '' | 'dark'> = { PAID: 'ok', MISSED: 'bad', UPCOMING: '', CLOSED: 'dark' };
 
 interface DemoLoan { accountNumber: string; borrowerName: string; principalCentavos: string; tenorMonths: number }
 
@@ -52,43 +54,50 @@ export default function ServicingDemo() {
   return (
     <Shell>
       {confirm.dialog}
-      <p className="text-xs font-bold uppercase tracking-widest text-amber-700">Demo controls</p>
-      <h1 className="mb-1 text-2xl font-extrabold text-ink-800">Simulated core servicing</h1>
-      <p className="mb-4 max-w-2xl text-sm">In production these events come from the core banking system. Instalments are paid by auto-debit on their due date unless marked missed. Run the delinquency job on the Collections queue after a change.</p>
+      <PageHeader eyebrow="Demo controls" title="Simulated core servicing"
+        description="In production these events come from the core banking system. Instalments are paid by auto-debit on their due date unless marked missed. Run the delinquency job on the Collections queue after a change." />
       {msg && <div className="mb-3 max-w-3xl"><Alert tone={msg.tone}>{msg.text}</Alert></div>}
       <div className="grid max-w-4xl gap-4">
-        <Card title="Business date (as-of)">
-          <form className="flex flex-wrap items-end gap-2 text-sm" onSubmit={(e) => { e.preventDefault(); act('/collections/demo/as-of', 'PUT', { asOf: newAsOf }, `As-of date set to ${newAsOf}.`); }}>
-            <label className="grid gap-1"><span>As of<Required /></span><input className={inputCls} type="date" value={newAsOf} onChange={(e) => setNewAsOf(e.target.value)} required aria-required /></label>
-            <Button variant="primary">Set date</Button><span className="text-xs">Current: <b>{asOf}</b></span>
+        <Card title="Business date (as-of)" aside={<span className="muted">Current: <b className="mono">{asOf}</b></span>}>
+          <form className="flex flex-wrap items-end gap-3" onSubmit={(e) => { e.preventDefault(); act('/collections/demo/as-of', 'PUT', { asOf: newAsOf }, `As-of date set to ${newAsOf}.`); }}>
+            <div className="f" style={{ marginBottom: 0 }}>
+              <label htmlFor="svc-asof">As of<Required /></label>
+              <input id="svc-asof" className={inputCls} type="date" value={newAsOf} onChange={(e) => setNewAsOf(e.target.value)} required aria-required />
+            </div>
+            <Button variant="primary">Set date</Button>
           </form>
         </Card>
         <Card title="Loan">
-          <label className="grid gap-1 text-sm"><span>Booked loan<Required /></span>
-            <select className={inputCls} value={selected} onChange={(e) => setSelected(e.target.value)} required aria-required>
+          <div className="f">
+            <label htmlFor="svc-loan">Booked loan<Required /></label>
+            <select id="svc-loan" className={inputCls} value={selected} onChange={(e) => setSelected(e.target.value)} required aria-required>
               {loans.map((l) => <option key={l.accountNumber} value={l.accountNumber}>{l.borrowerName} · {l.accountNumber} · {peso(l.principalCentavos)} / {l.tenorMonths} mo</option>)}
             </select>
-          </label>
+          </div>
           {snap && (
-            <div className="mt-3 max-h-96 overflow-auto">
-              <table className="w-full text-sm [&_td]:whitespace-nowrap [&_td]:px-2 [&_th]:px-2 [&_td]:py-1">
-                <thead className="text-left text-xs uppercase text-slate-500"><tr><th>Mark</th><th>Gen</th><th>#</th><th>Due</th><th className="text-right">Instalment</th><th className="text-right">Paid</th><th>Status</th></tr></thead>
+            <div className="card" style={{ maxHeight: 384, overflow: 'auto' }}>
+              <table className="t">
+                <thead><tr><th>Mark</th><th>Gen</th><th>#</th><th>Due</th><th className="r">Instalment</th><th className="r">Paid</th><th>Status</th></tr></thead>
                 <tbody>{snap.lines.map((l, i) => {
                   const markable = l.generation === snap.generation && (l.status === 'UPCOMING' || l.status === 'PAID');
                   return (
-                    <tr key={i} className="border-t border-slate-100 tabular-nums">
+                    <tr key={i} className="mono">
                       <td>{markable && <input type="checkbox" aria-label={`Mark instalment ${l.seq} missed`} checked={seqs.includes(l.seq)} onChange={(e) => setSeqs(e.target.checked ? [...seqs, l.seq] : seqs.filter((s) => s !== l.seq))} />}</td>
-                      <td>{l.generation}</td><td>{l.seq}</td><td>{l.dueDate}</td><td className="text-right">{peso(l.totalCentavos)}</td><td className="text-right">{peso(l.paidCentavos)}</td><td>{l.status?.toLowerCase()}</td>
+                      <td>{l.generation}</td><td>{l.seq}</td><td style={{ whiteSpace: 'nowrap' }}>{l.dueDate}</td><td className="r">{peso(l.totalCentavos)}</td><td className="r">{peso(l.paidCentavos)}</td>
+                      <td>{l.status && <Pill tone={LINE_TONE[l.status]}>{l.status.toLowerCase()}</Pill>}</td>
                     </tr>
                   );
                 })}</tbody>
               </table>
             </div>
           )}
-          <div className="mt-3 flex flex-wrap items-end gap-2 text-sm">
+          <div className="mt-3 flex flex-wrap items-end gap-3">
             <Button disabled={!seqs.length} onClick={() => confirm.ask('Mark these instalments missed?', <p>Instalment(s) {seqs.join(', ')} become unpaid in the simulated core; the next delinquency run will move this loan's days past due.</p>, 'Mark missed', () => act(`/collections/demo/loans/${selected}/missed`, 'POST', { seqs }, `Instalment(s) ${seqs.join(', ')} marked missed.`))}>Mark selected missed</Button>
-            <form onSubmit={pay} className="flex items-end gap-2">
-              <label className="grid gap-1"><span>Payment (₱)<Required /></span><input className={inputCls} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} required aria-required /></label>
+            <form onSubmit={pay} className="flex flex-wrap items-end gap-3">
+              <div className="f" style={{ marginBottom: 0 }}>
+                <label htmlFor="svc-pay">Payment (₱)<Required /></label>
+                <input id="svc-pay" className={inputCls} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} required aria-required />
+              </div>
               <Button variant="primary" disabled={!selected}>Record payment</Button>
             </form>
           </div>

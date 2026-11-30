@@ -24,7 +24,4 @@ export interface CaseDetail {
 }
 
 export const CASE_STATUS_LABEL: Record<CaseStatus, string> = { OPEN: 'Open', CURED: 'Cured', RESTRUCTURED: 'Restructured', WRITTEN_OFF: 'Written off' };
-export const BUCKET_STYLE: Record<Bucket, string> = {
-  '1-30': 'bg-amber-50 text-amber-800', '31-60': 'bg-orange-100 text-orange-800', '61-90': 'bg-red-50 text-red-700', '90+': 'bg-red-100 text-red-900',
-};
 export const bps = (n: number) => `${(n / 100).toFixed(2)}% p.a.`;

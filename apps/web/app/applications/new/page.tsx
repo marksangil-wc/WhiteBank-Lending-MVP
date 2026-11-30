@@ -2,7 +2,7 @@
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { Shell } from '@/components/shell';
-import { Alert, Button, Card, inputCls, Required } from '@/components/ui';
+import { Alert, Button, Card, inputCls, PageHeader, Required } from '@/components/ui';
 import { api } from '@/lib/api';
 import { peso, pesosToCentavos } from '@/lib/money';
 import type { Applicant, Application, Product } from '@/lib/types';
@@ -45,49 +45,47 @@ export default function NewApplication() {
   }
 
   const field = (k: 'applicantId' | 'amount' | 'tenor' | 'purpose') => ({ value: f[k], onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value }), 'aria-invalid': !!errors[k], 'aria-describedby': errors[k] ? `${k}-err` : undefined, required: true });
-  const err = (k: string) => errors[k] && <p id={`${k}-err`} className="mt-1 text-xs text-red-700">{errors[k]}</p>;
+  const err = (k: string) => errors[k] && <p id={`${k}-err`} className="err">{errors[k]}</p>;
 
   return (
     <Shell>
-      <p className="text-xs font-bold uppercase tracking-widest text-amber-700">New application</p>
-      <p className="mb-2 text-sm">Branch-assisted: save as a draft, then scan the borrower’s payslip on the case before submitting.</p>
-      <h1 className="mb-4 text-2xl font-extrabold text-ink-800">New application</h1>
+      <PageHeader eyebrow="Applications" title="New application" description="Branch-assisted: save as a draft, then scan the borrower’s payslip on the case before submitting." />
       <div className="grid max-w-3xl gap-4">
         {serverError && <Alert>{serverError}</Alert>}
         <Card title={product ? `${product.name} (${product.code})` : 'Loading product…'}
-          aside={product && <span className="text-xs">{peso(product.minAmountCentavos)} – {peso(product.maxAmountCentavos)} · {product.minTenorMonths}–{product.maxTenorMonths} months · {(product.annualRateBps / 100).toFixed(2)}% p.a.</span>}>
-          <form className="grid gap-4 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); save(true); }} noValidate>
+          aside={product && <span className="muted" style={{ fontSize: 12 }}>{peso(product.minAmountCentavos)} – {peso(product.maxAmountCentavos)} · {product.minTenorMonths}–{product.maxTenorMonths} months · {(product.annualRateBps / 100).toFixed(2)}% p.a.</span>}>
+          <form className="grid gap-x-4 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); save(true); }} noValidate>
             {products.length > 1 && (
-              <div className="sm:col-span-2">
-                <label htmlFor="product" className="text-sm font-medium">Product<Required /></label>
+              <div className="f sm:col-span-2">
+                <label htmlFor="product">Product<Required /></label>
                 <select id="product" className={inputCls} value={product?.id ?? ''} onChange={(e) => setProduct(products.find((x) => x.id === e.target.value))} required aria-required>
                   {products.map((x) => <option key={x.id} value={x.id}>{x.name} ({x.code}){x.secured ? ' · secured' : ''}</option>)}
                 </select>
-                {product?.secured && <p className="mt-1 text-xs">Secured: save as a draft, register the collateral and order an appraisal on the case, then submit.</p>}
+                {product?.secured && <p className="h">Secured: save as a draft, register the collateral and order an appraisal on the case, then submit.</p>}
               </div>
             )}
-            <div className="sm:col-span-2">
-              <label htmlFor="applicant" className="text-sm font-medium">Applicant<Required /></label>
+            <div className="f sm:col-span-2">
+              <label htmlFor="applicant">Applicant<Required /></label>
               <select id="applicant" className={inputCls} {...field('applicantId')}>
                 <option value="">Choose a seeded applicant…</option>
                 {applicants.map((a) => <option key={a.id} value={a.id}>{a.fullName} · {a.employer} · income {peso(a.monthlyIncomeCentavos)}/mo</option>)}
               </select>{err('applicantId')}
             </div>
-            <div>
-              <label htmlFor="amount" className="text-sm font-medium">Amount (₱)<Required /></label>
+            <div className="f">
+              <label htmlFor="amount">Amount (₱)<Required /></label>
               <input id="amount" inputMode="decimal" placeholder="150,000.00" className={inputCls} {...field('amount')} />{err('amount')}
             </div>
-            <div>
-              <label htmlFor="tenor" className="text-sm font-medium">Tenor (months)<Required /></label>
+            <div className="f">
+              <label htmlFor="tenor">Tenor (months)<Required /></label>
               <input id="tenor" inputMode="numeric" placeholder="24" className={inputCls} {...field('tenor')} />{err('tenor')}
             </div>
-            <div className="sm:col-span-2">
-              <label htmlFor="purpose" className="text-sm font-medium">Purpose<Required /></label>
+            <div className="f sm:col-span-2">
+              <label htmlFor="purpose">Purpose<Required /></label>
               <input id="purpose" maxLength={200} placeholder="Home repair" className={inputCls} {...field('purpose')} />{err('purpose')}
             </div>
-            <div className="sm:col-span-2">
-              <label htmlFor="consent" className="flex items-start gap-2 text-sm">
-                <input id="consent" type="checkbox" className="mt-1" checked={f.consent} onChange={(e) => setF({ ...f, consent: e.target.checked })} required aria-required aria-invalid={!!errors.consent} aria-describedby={errors.consent ? 'consent-err' : undefined} />
+            <div className="f sm:col-span-2">
+              <label htmlFor="consent" className="flex items-start gap-2" style={{ textTransform: 'none', letterSpacing: 0, fontSize: 13, fontWeight: 500, color: 'var(--text)' }}>
+                <input id="consent" type="checkbox" className="mt-1" style={{ width: 'auto' }} checked={f.consent} onChange={(e) => setF({ ...f, consent: e.target.checked })} required aria-required aria-invalid={!!errors.consent} aria-describedby={errors.consent ? 'consent-err' : undefined} />
                 <span>The borrower consents to credit bureau, sanctions and identity checks and to processing their data for this application (consent-v1)<Required /></span>
               </label>{err('consent')}
             </div>

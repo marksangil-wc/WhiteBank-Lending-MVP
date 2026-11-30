@@ -5,6 +5,7 @@ import { peso } from '@/lib/money';
 import type { SessionUser } from '@/lib/session';
 import type { Application, Disclosure, OfferView } from '@/lib/types';
 import { Alert, Button, Card, ConfirmDialog } from './ui';
+import { Kv, SimTag } from './case-extras';
 
 const SHOWN = ['AUTO_APPROVED', 'APPROVED', 'OFFER_ACCEPTED', 'BOOKING_PENDING', 'BOOKED', 'DISBURSED'];
 
@@ -37,24 +38,24 @@ export function OfferPanel({ app: a, user, onChange }: { app: Application; user:
   }
 
   return (
-    <Card title={view.signed ? 'Signed offer' : 'Offer and disclosure'} aside={<span className="rounded bg-amber-100 px-1.5 text-xs font-bold text-amber-900">E-signature SIMULATED</span>}>
+    <Card title={view.signed ? 'Signed offer' : 'Offer and disclosure'} aside={<SimTag>E-signature SIMULATED</SimTag>}>
       <div className="grid gap-3">
         {msg && <Alert tone={msg.tone}>{msg.text}</Alert>}
-        <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-sm sm:grid-cols-4">
-          <dt>Amount financed</dt><dd className="text-ink-800">{peso(d.principalCentavos)}</dd>
-          <dt>Term</dt><dd className="text-ink-800">{d.tenorMonths} months</dd>
-          <dt>Monthly payment</dt><dd className="text-ink-800">{peso(d.instalmentCentavos)}</dd>
-          <dt>Nominal rate</dt><dd className="text-ink-800">{(d.annualRateBps / 100).toFixed(2)}% p.a.</dd>
-          <dt>Effective rate</dt><dd className="text-ink-800">{(d.effectiveAnnualRateBps / 100).toFixed(2)}% p.a.</dd>
-          <dt>Total interest</dt><dd className="text-ink-800">{peso(d.totalInterestCentavos)}</dd>
-          <dt>Total amount payable</dt><dd className="font-bold text-ink-800">{peso(d.totalRepayableCentavos)}</dd>
-          <dt>Disclosure</dt><dd className="font-mono text-xs text-ink-800">{d.disclosureVersion}</dd>
-        </dl>
+        <Kv rows={[
+          ['Amount financed', peso(d.principalCentavos)],
+          ['Term', `${d.tenorMonths} months`],
+          ['Monthly payment', peso(d.instalmentCentavos)],
+          ['Nominal rate', `${(d.annualRateBps / 100).toFixed(2)}% p.a.`],
+          ['Effective rate', `${(d.effectiveAnnualRateBps / 100).toFixed(2)}% p.a.`],
+          ['Total interest', peso(d.totalInterestCentavos)],
+          ['Total amount payable', <b key="t">{peso(d.totalRepayableCentavos)}</b>],
+          ['Disclosure', <span key="v" className="mono">{d.disclosureVersion}</span>],
+        ]} />
         {view.signed && (
-          <p className="text-sm">Signed by {a.applicant.fullName} on {new Date(view.offer.signedAt).toLocaleString()} · envelope <span className="font-mono text-xs">{view.offer.envelopeId}</span> · sent by {view.offer.sentBy.name}</p>
+          <p className="muted text-sm">Signed by {a.applicant.fullName} on {new Date(view.offer.signedAt).toLocaleString()} · envelope <span className="mono">{view.offer.envelopeId}</span> · sent by {view.offer.sentBy.name}</p>
         )}
         {canSend && <div><Button variant="primary" onClick={() => setConfirming(true)}>Send for e-signature</Button></div>}
-        {!view.signed && user.role !== 'LOAN_OFFICER' && <p className="text-xs">Waiting for the loan officer to send the offer to the borrower.</p>}
+        {!view.signed && user.role !== 'LOAN_OFFICER' && <p className="muted text-xs">Waiting for the loan officer to send the offer to the borrower.</p>}
       </div>
       <ConfirmDialog open={confirming} title="Send offer for e-signature?" confirmLabel="Send" busy={busy} onCancel={() => setConfirming(false)} onConfirm={send}
         body={<>The borrower receives this disclosure and signs it (simulated: signed at once). The signature is bound to these exact terms: <b>{peso(d.principalCentavos)}</b> over <b>{d.tenorMonths} months</b>, <b>{peso(d.instalmentCentavos)}</b> a month.</>} />

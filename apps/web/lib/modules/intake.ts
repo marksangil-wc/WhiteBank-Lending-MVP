@@ -1,7 +1,7 @@
 import type { NavItem, SimProvider } from '../registry-types';
 
 /** Navigation entries for the F4 track. */
-export const INTAKE_NAV: NavItem[] = [{ href: '/intake', label: 'Email and file intake', roles: ['LOAN_OFFICER', 'BRANCH_OFFICER'] }];
+export const INTAKE_NAV: NavItem[] = [{ href: '/intake', label: 'Email and file intake', roles: ['LOAN_OFFICER', 'BRANCH_OFFICER'], group: 'Applications', icon: 'upload' }];
 /** Simulated-provider switches for the F4 track (shown on the Simulated services page). Intake calls no external service. */
 export const INTAKE_SIM_PROVIDERS: SimProvider[] = [];
 

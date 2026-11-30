@@ -39,7 +39,7 @@ pnpm db:up          # Docker Postgres on :5433 …
 pnpm db:migrate && pnpm db:seed
 pnpm dev            # api :4000 (Swagger at /docs), web :3000
 ```
-Open http://localhost:3000, pick a seeded user (demo sign-in, no passwords).
+Open http://localhost:3000, pick a seeded user (demo sign-in, no passwords). Switch roles any time from the role chip in the top bar.
 
 Before recording a demo, reset to a clean seeded database (local databases only, refuses otherwise), then restart the API:
 ```bash
@@ -62,7 +62,7 @@ pnpm db:reset-demo
 7. **F3 branch-assisted** – Grace Lim (branch): assisted application for Liza Navarro, ₱300,000 / 36, *Save as draft*.
    On the case: *Scan payslip* (OCR reads ₱58,000 vs ₱70,000 declared → mismatch), *Confirm income*, *Submit* →
    referred `INCOME_MISMATCH`. Review continues as in F2.
-8. **F8 rule change** – Celia Ortiz (credit risk): *Rules and kill switch* → draft with auto-approve from 760, *Run test
+8. **F8 rule change** – Celia Ortiz (credit risk): *Decisioning rules* → draft with auto-approve from 760, *Run test
    harness* (shows which past decisions change), *Submit*. Rafael Gomez: *Approve to shadow* (new decisions show the
    shadow outcome). Hannah Lopez (a third user): *Make live*; drafts created earlier keep ruleset-v1. *Pause automation* sends every new case
    to manual review.
@@ -74,7 +74,7 @@ pnpm db:reset-demo
     offer; Oscar records lien and insurance; book as in F1 → paid to the developer.
 11. **F7 collections** – Jun Ramos (collector): *Collections* → *Run delinquency* → Teresa Villanueva, 34 DPD (31–60).
     Log a call and a promise to pay (calls outside 08:00–20:00 Manila are refused). Propose a restructure; Ana approves
-    → rebooked with an exact new schedule. Demo servicing controls (ops): *Collections → Servicing*.
+    → rebooked with an exact new schedule. Demo servicing controls (ops): *Demo → Servicing controls*.
 
 
 ## Tests

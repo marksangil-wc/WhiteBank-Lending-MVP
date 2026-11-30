@@ -2,8 +2,8 @@ import type { NavItem, SimProvider } from '../registry-types';
 
 /** Navigation entries for the F7 track. */
 export const COLLECTIONS_NAV: NavItem[] = [
-  { href: '/collections', label: 'Collections queue', roles: ['COLLECTOR', 'LOAN_OFFICER', 'APPROVER', 'LOAN_OPERATIONS', 'COMPLIANCE'] },
-  { href: '/collections/servicing', label: 'Servicing demo controls', roles: ['LOAN_OPERATIONS'] },
+  { href: '/collections', label: 'Collector queue', roles: ['COLLECTOR', 'LOAN_OFFICER', 'APPROVER', 'LOAN_OPERATIONS', 'COMPLIANCE'], group: 'Collections', icon: 'phone' },
+  { href: '/collections/servicing', label: 'Servicing controls', roles: ['LOAN_OPERATIONS'], group: 'Demo', icon: 'refresh' },
 ];
 /** Simulated-provider switches for the F7 track (shown on the Simulated services page). */
 export const COLLECTIONS_SIM_PROVIDERS: SimProvider[] = [

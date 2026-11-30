@@ -1,14 +1,17 @@
 'use client';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { Shell } from '@/components/shell';
-import { Alert, Button } from '@/components/ui';
+import { Alert, Button, Card, Empty, Kpi, PageHeader, Pill } from '@/components/ui';
 import { api } from '@/lib/api';
-import { BUCKET_STYLE, CASE_STATUS_LABEL, type CollectionCase } from '@/lib/collections';
+import { CASE_STATUS_LABEL, type CollectionCase } from '@/lib/collections';
 import { peso } from '@/lib/money';
 import { getUser } from '@/lib/session';
+import { BUCKET_TONE, CASE_TONE } from './tones';
 
 export default function CollectionsQueue() {
+  const router = useRouter();
   const [cases, setCases] = useState<CollectionCase[] | null>(null);
   const [tab, setTab] = useState<'OPEN' | 'ALL'>('OPEN');
   const [msg, setMsg] = useState<{ tone: 'error' | 'ok'; text: string } | null>(null);
@@ -34,52 +37,57 @@ export default function CollectionsQueue() {
     } catch (e) { setMsg({ tone: 'error', text: (e as Error).message }); } finally { setBusy(false); }
   }
 
+  const overdue = cases?.reduce((a, c) => a + BigInt(c.overdueCentavos), 0n) ?? 0n;
   return (
     <Shell>
-      <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <p className="text-xs font-bold uppercase tracking-widest text-amber-700">Collections</p>
-          <h1 className="text-2xl font-extrabold text-ink-800">Collector queue</h1>
+      <PageHeader eyebrow="Collections" title="Collector queue"
+        actions={canRun && <>
+          <Button onClick={() => run('run-delinquency')} disabled={busy}>Run delinquency job</Button>
+          <Button onClick={() => run('run-reminders')} disabled={busy}>Send today&apos;s reminders</Button>
+        </>} />
+      {cases && (
+        <div className="grid g4 mb-4 gap-3">
+          <Kpi label="Cases shown" value={cases.length} />
+          <Kpi label="Open" value={cases.filter((c) => c.status === 'OPEN').length} />
+          <Kpi label="90+ days" value={cases.filter((c) => c.bucket === '90+').length} />
+          <Kpi label="Overdue" value={peso(overdue)} />
         </div>
-        {canRun && (
-          <div className="flex gap-2">
-            <Button onClick={() => run('run-delinquency')} disabled={busy}>Run delinquency job</Button>
-            <Button onClick={() => run('run-reminders')} disabled={busy}>Send today&apos;s reminders</Button>
-          </div>
-        )}
-      </div>
-      <div className="mb-3 flex gap-1 border-b border-slate-200">
+      )}
+      <div className="tabs" role="tablist" aria-label="Case filter">
         {(['OPEN', 'ALL'] as const).map((t) => (
-          <button key={t} onClick={() => setTab(t)} className={`-mb-px border-b-2 px-3 py-2 text-sm font-bold ${tab === t ? 'border-amber-500 text-ink-800' : 'border-transparent text-slate-500'}`}>
+          <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={tab === t ? 'on' : ''}>
             {t === 'OPEN' ? 'Open cases' : 'All cases'}
           </button>
         ))}
       </div>
       {msg && <div className="mb-3"><Alert tone={msg.tone}>{msg.text}</Alert></div>}
-      {!cases && !msg && <p className="text-sm">Loading…</p>}
-      {cases && cases.length === 0 && <p className="rounded-lg border border-dashed p-6 text-center text-sm">No collection cases. Run the delinquency job to check booked loans.</p>}
-      {cases && cases.length > 0 && (
-        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-          <table className="w-full text-sm">
-            <thead className="bg-slate-50 text-left text-xs uppercase tracking-wider text-slate-500">
-              <tr><th className="px-3 py-2">Borrower</th><th className="px-3 py-2">Account</th><th className="px-3 py-2">Bucket</th><th className="px-3 py-2 text-right">DPD</th><th className="px-3 py-2 text-right">Overdue</th><th className="px-3 py-2 text-right">Principal balance</th><th className="px-3 py-2">Status</th><th className="px-3 py-2">Next action</th></tr>
-            </thead>
-            <tbody>
-              {cases.map((c) => (
-                <tr key={c.id} className="border-t border-slate-100 hover:bg-amber-50">
-                  <td className="px-3 py-2 font-semibold"><Link className="text-amber-700 hover:underline" href={`/collections/${c.id}`}>{c.borrowerName}</Link></td>
-                  <td className="px-3 py-2 font-mono text-xs">{c.accountNumber}</td>
-                  <td className="px-3 py-2">{c.bucket ? <span className={`rounded-full px-2 py-0.5 text-xs font-bold ${BUCKET_STYLE[c.bucket]}`}>{c.bucket} days</span> : '—'}</td>
-                  <td className="px-3 py-2 text-right font-bold tabular-nums">{c.dpd}</td>
-                  <td className="px-3 py-2 text-right tabular-nums">{peso(c.overdueCentavos)}</td>
-                  <td className="px-3 py-2 text-right tabular-nums">{peso(c.outstandingPrincipalCentavos)}</td>
-                  <td className="px-3 py-2">{CASE_STATUS_LABEL[c.status]}</td>
-                  <td className="px-3 py-2 text-xs">{c.nextAction}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+      {!cases && !msg && <p className="muted">Loading…</p>}
+      {cases && (
+        <Card title={tab === 'OPEN' ? 'Open cases' : 'All cases'} flush>
+          {cases.length === 0 ? <Empty title="No collection cases.">Run the delinquency job to check booked loans.</Empty> : (
+            <div style={{ overflowX: 'auto' }}>
+              <table className="t">
+                <thead>
+                  <tr><th>Borrower</th><th>Account</th><th>Bucket</th><th className="r">DPD</th><th className="r">Overdue</th><th className="r">Principal balance</th><th>Status</th><th>Next action</th></tr>
+                </thead>
+                <tbody>
+                  {cases.map((c) => (
+                    <tr key={c.id} className="cl" onClick={() => router.push(`/collections/${c.id}`)}>
+                      <td className="strong"><Link href={`/collections/${c.id}`} onClick={(e) => e.stopPropagation()}>{c.borrowerName}</Link></td>
+                      <td className="mono">{c.accountNumber}</td>
+                      <td>{c.bucket ? <Pill tone={BUCKET_TONE[c.bucket]}>{c.bucket} days</Pill> : '—'}</td>
+                      <td className="r strong mono">{c.dpd}</td>
+                      <td className="r mono">{peso(c.overdueCentavos)}</td>
+                      <td className="r mono">{peso(c.outstandingPrincipalCentavos)}</td>
+                      <td><Pill tone={CASE_TONE[c.status]}>{CASE_STATUS_LABEL[c.status]}</Pill></td>
+                      <td className="muted">{c.nextAction}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Card>
       )}
     </Shell>
   );

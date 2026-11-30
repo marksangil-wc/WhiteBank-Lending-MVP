@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { Shell } from '@/components/shell';
-import { Alert, Card } from '@/components/ui';
+import { Alert, Button, Card, PageHeader, Pill } from '@/components/ui';
 import { api } from '@/lib/api';
 import { getUser } from '@/lib/session';
 import { CORE_SIM_PROVIDERS } from '@/lib/sim-providers';
@@ -24,19 +24,18 @@ export default function Simulation() {
 
   return (
     <Shell>
-      <p className="text-xs font-bold uppercase tracking-widest text-amber-700">Demo controls</p>
-      <h1 className="mb-1 text-2xl font-extrabold text-ink-800">Simulated services</h1>
-      <p className="mb-4 max-w-2xl text-sm">Only loan operations users can change these switches. Every external provider in this MVP is a simulation behind its own interface. Use these switches to show failure handling. They affect all users of this server and reset on restart.</p>
+      <PageHeader eyebrow="Demo" title="Simulated services"
+        description="Only loan operations users can change these switches. Every external provider in this MVP is a simulation behind its own interface. Use these switches to show failure handling. They affect all users of this server and reset on restart." />
       {!canChange && <div className="mb-3 max-w-3xl"><Alert tone="info">Read-only: sign in as a loan operations user to change these switches.</Alert></div>}
-      {error && <Alert>{error}</Alert>}
+      {error && <div className="mb-3 max-w-3xl"><Alert>{error}</Alert></div>}
       <div className="grid max-w-3xl gap-3">
+        {!modes && !error && <p className="muted">Loading…</p>}
         {modes && PROVIDERS.map((p) => (
-          <Card key={p.key} title={p.name} aside={<span className={`rounded px-2 text-xs font-bold ${modes[p.key] === 'ok' ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-700'}`}>{modes[p.key]}</span>}>
-            <p className="mb-2 text-sm">{p.note}</p>
-            <div className="flex gap-2" role="radiogroup" aria-label={`${p.name} mode`}>
+          <Card key={p.key} title={p.name} aside={<Pill tone={modes[p.key] === 'ok' ? 'ok' : 'bad'}>{modes[p.key]}</Pill>}>
+            <p className="muted" style={{ margin: '0 0 10px' }}>{p.note}</p>
+            <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={`${p.name} mode`}>
               {(['ok', 'outage', 'timeout'] as const).map((m) => (
-                <button key={m} role="radio" aria-checked={modes[p.key] === m} disabled={!canChange} onClick={() => set(p.key, m)}
-                  className={`rounded-lg border px-3 py-1.5 text-sm font-bold disabled:cursor-not-allowed disabled:opacity-60 ${modes[p.key] === m ? 'border-ink-800 bg-ink-800 text-white' : 'border-slate-300 bg-white'}`}>{m}</button>
+                <Button key={m} type="button" size="sm" variant={modes[p.key] === m ? 'primary' : 'default'} role="radio" aria-checked={modes[p.key] === m} disabled={!canChange} onClick={() => set(p.key, m)}>{m}</Button>
               ))}
             </div>
           </Card>

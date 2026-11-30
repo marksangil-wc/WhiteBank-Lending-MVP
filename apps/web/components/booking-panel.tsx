@@ -4,7 +4,8 @@ import { api, ApiError } from '@/lib/api';
 import { peso } from '@/lib/money';
 import { clearIdempotencyKey, idempotencyKey, type SessionUser } from '@/lib/session';
 import type { Application, Checklist, Disbursement, LoanAccount, Reconciliation, ScheduleLine } from '@/lib/types';
-import { Alert, Button, Card, ConfirmDialog } from './ui';
+import { Alert, Button, Card, ConfirmDialog, Pill } from './ui';
+import { CheckRow, Kv, SimTag } from './case-extras';
 
 type Action = 'prepare' | 'confirm' | 'disburse';
 
@@ -72,44 +73,45 @@ export function BookingPanel({ app: a, user, onChange, preparedById }: { app: Ap
   };
 
   return (
-    <Card title="Booking and disbursement" aside={<span className="rounded bg-amber-100 px-1.5 text-xs font-bold text-amber-900">Core and payments SIMULATED</span>}>
+    <Card title="Booking and disbursement" aside={<SimTag>Core and payments SIMULATED</SimTag>}>
       <div className="grid gap-3">
         {msg && <Alert tone={msg.tone}>{msg.text}</Alert>}
-        {loadError && <Alert>{loadError} <button className="ml-1 font-bold underline" onClick={() => loadBooked()}>Try again</button></Alert>}
+        {loadError && <Alert>{loadError} <button type="button" className="btn sm ml-1" onClick={() => loadBooked()}>Try again</button></Alert>}
         {checklist && (
           <div>
-            <h3 className="mb-1 text-xs font-bold uppercase tracking-wider">Pre-booking checklist {checklist.allOk ? <span className="text-emerald-700">· all passed</span> : <span className="text-red-700">· not ready</span>}</h3>
-            <ul className="space-y-0.5 text-sm">{checklist.items.map((c) => <li key={c.item}><span className={c.ok ? 'text-emerald-700' : 'text-red-700'}>{c.ok ? '✓' : '✗'}</span> {c.item} <span className="text-xs text-slate-500">({c.detail})</span></li>)}</ul>
+            <h4 className="sec-t" style={{ marginTop: 0 }}>Pre-booking checklist {checklist.allOk ? <Pill tone="ok">all passed</Pill> : <Pill tone="bad">not ready</Pill>}</h4>
+            <div>{checklist.items.map((c) => <CheckRow key={c.item} ok={c.ok} label={c.item} detail={c.detail} />)}</div>
           </div>
         )}
         {showOpsActions && (
           <div className="flex flex-wrap items-center gap-2">
             {a.status === 'OFFER_ACCEPTED' && <Button variant="primary" disabled={!checklist?.allOk} onClick={() => setPending('prepare')}>Prepare booking</Button>}
-            {a.status === 'BOOKING_PENDING' && <><Button variant="primary" disabled={preparedById === user.id} onClick={() => setPending('confirm')}>Confirm and book loan</Button><span className="text-xs">{preparedById === user.id ? 'You prepared this booking, so a different operations user must confirm it.' : 'Must be a different operations user from the one who prepared it.'}</span></>}
+            {a.status === 'BOOKING_PENDING' && <><Button variant="primary" disabled={preparedById === user.id} onClick={() => setPending('confirm')}>Confirm and book loan</Button><span className="muted text-xs">{preparedById === user.id ? 'You prepared this booking, so a different operations user must confirm it.' : 'Must be a different operations user from the one who prepared it.'}</span></>}
             {a.status === 'BOOKED' && <Button variant="primary" onClick={() => setPending('disburse')}>Disburse funds</Button>}
           </div>
         )}
         {account && (
           <>
-            <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-sm sm:grid-cols-4">
-              <dt>Account</dt><dd className="font-mono text-ink-800">{account.loanAccount.accountNumber}</dd>
-              <dt>Principal</dt><dd className="text-ink-800">{peso(account.loanAccount.principalCentavos)}</dd>
-              <dt>Total interest</dt><dd className="text-ink-800">{peso(account.loanAccount.totalInterestCentavos)}</dd>
-              <dt>Total repayable</dt><dd className="text-ink-800">{peso(BigInt(account.loanAccount.principalCentavos) + BigInt(account.loanAccount.totalInterestCentavos))}</dd>
-              {account.disbursement && <><dt>Disbursed</dt><dd className="text-ink-800">{peso(account.disbursement.amountCentavos)} · <span className="font-mono text-xs">{account.disbursement.reference}</span></dd></>}
-            </dl>
-            <div className="max-h-72 overflow-auto rounded border">
-              <table className="w-full text-xs tabular-nums">
-                <thead className="sticky top-0 bg-slate-50 text-left"><tr><th className="px-2 py-1">#</th><th className="px-2 py-1">Due</th><th className="px-2 py-1 text-right">Principal</th><th className="px-2 py-1 text-right">Interest</th><th className="px-2 py-1 text-right">Instalment</th></tr></thead>
-                <tbody>{account.schedule.map((l) => <tr key={l.seq} className="border-t"><td className="px-2 py-1">{l.seq}</td><td className="px-2 py-1">{l.dueDate}</td><td className="px-2 py-1 text-right">{peso(l.principalCentavos)}</td><td className="px-2 py-1 text-right">{peso(l.interestCentavos)}</td><td className="px-2 py-1 text-right">{peso(l.totalCentavos)}</td></tr>)}</tbody>
+            <Kv rows={[
+              ['Account', <span key="a" className="mono">{account.loanAccount.accountNumber}</span>],
+              ['Principal', peso(account.loanAccount.principalCentavos)],
+              ['Total interest', peso(account.loanAccount.totalInterestCentavos)],
+              ['Total repayable', peso(BigInt(account.loanAccount.principalCentavos) + BigInt(account.loanAccount.totalInterestCentavos))],
+              account.disbursement && ['Disbursed', <>{peso(account.disbursement.amountCentavos)} · <span className="mono">{account.disbursement.reference}</span></>],
+            ]} />
+            <div className="tw max-h-72 overflow-y-auto" tabIndex={0} role="region" aria-label="Repayment schedule">
+              <table className="t tabular-nums">
+                <caption className="sr-only">Repayment schedule</caption>
+                <thead><tr><th scope="col">#</th><th scope="col">Due</th><th scope="col" className="r">Principal</th><th scope="col" className="r">Interest</th><th scope="col" className="r">Instalment</th></tr></thead>
+                <tbody>{account.schedule.map((l) => <tr key={l.seq}><td>{l.seq}</td><td>{l.dueDate}</td><td className="r">{peso(l.principalCentavos)}</td><td className="r">{peso(l.interestCentavos)}</td><td className="r">{peso(l.totalCentavos)}</td></tr>)}</tbody>
               </table>
             </div>
           </>
         )}
         {recon && (
           <div>
-            <h3 className="mb-1 text-xs font-bold uppercase tracking-wider">Records agree? {recon.allOk ? <span className="text-emerald-700">Yes</span> : <span className="text-red-700">No</span>}</h3>
-            <ul className="space-y-0.5 text-sm">{recon.checks.map((c) => <li key={c.check}><span className={c.ok ? 'text-emerald-700' : 'text-red-700'}>{c.ok ? '✓' : '✗'}</span> {c.check} <span className="text-xs text-slate-500">({c.detail})</span></li>)}</ul>
+            <h4 className="sec-t" style={{ marginTop: 0 }}>Records agree? {recon.allOk ? <Pill tone="ok">Yes</Pill> : <Pill tone="bad">No</Pill>}</h4>
+            <div>{recon.checks.map((c) => <CheckRow key={c.check} ok={c.ok} label={c.check} detail={c.detail} />)}</div>
           </div>
         )}
       </div>

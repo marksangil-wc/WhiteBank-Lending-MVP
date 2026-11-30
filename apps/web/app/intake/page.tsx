@@ -2,15 +2,15 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { Shell } from '@/components/shell';
-import { Alert, Button, Card, Required } from '@/components/ui';
+import { Alert, Button, Card, Empty, Kpi, PageHeader, Pill, Required } from '@/components/ui';
 import { api } from '@/lib/api';
 import { peso } from '@/lib/money';
 import { MAX_CSV_BYTES, type IntakeBatch, type IntakeBatchDetail, type IntakeRowStatus } from '@/lib/modules/intake';
 
-const ROW_STYLE: Record<IntakeRowStatus, { label: string; cls: string }> = {
-  CREATED: { label: 'Draft created', cls: 'bg-emerald-50 text-emerald-800' },
-  DUPLICATE: { label: 'Duplicate', cls: 'bg-amber-50 text-amber-800' },
-  INVALID: { label: 'Invalid', cls: 'bg-red-50 text-red-800' },
+const ROW_STYLE: Record<IntakeRowStatus, { label: string; tone: 'ok' | 'warn' | 'bad' }> = {
+  CREATED: { label: 'Draft created', tone: 'ok' },
+  DUPLICATE: { label: 'Duplicate', tone: 'warn' },
+  INVALID: { label: 'Invalid', tone: 'bad' },
 };
 
 export default function Intake() {
@@ -40,40 +40,47 @@ export default function Intake() {
 
   return (
     <Shell>
-      <p className="text-xs font-bold uppercase tracking-widest text-amber-700">Intake</p>
-      <h1 className="mb-1 text-2xl font-extrabold text-ink-800">Email and file intake</h1>
-      <p className="mb-4 max-w-2xl text-sm">Upload applications received by email or file. Each valid row becomes a Personal Loan draft; record the borrower’s consent on the draft before submitting it.</p>
+      <PageHeader eyebrow="Applications" title="Email and file intake"
+        description="Upload applications received by email or file. Each valid row becomes a Personal Loan draft; record the borrower’s consent on the draft before submitting it." />
+      {history && (
+        <div className="grid g4 mb-4 gap-3">
+          <Kpi label="Batches" value={history.length} />
+          <Kpi label="Drafts created" value={history.reduce((a, b) => a + b.createdCount, 0)} />
+          <Kpi label="Duplicates" value={history.reduce((a, b) => a + b.duplicateCount, 0)} />
+          <Kpi label="Invalid rows" value={history.reduce((a, b) => a + b.invalidCount, 0)} />
+        </div>
+      )}
       <div className="grid gap-4">
         <Card title="Upload a file">
-          <form className="grid gap-3" onSubmit={upload} noValidate>
-            <label className="grid gap-1 text-sm font-bold text-ink-800">
-              <span>CSV file<Required /></span>
-              <input type="file" accept=".csv,text/csv" required aria-required="true" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="text-sm font-normal" />
-            </label>
-            <p className="text-xs">Columns: full_name, date_of_birth (YYYY-MM-DD), amount (pesos), tenor_months, purpose. Up to 200 rows, 64 KB.</p>
-            {error && <Alert>{error}</Alert>}
-            <div><Button type="submit" variant="primary" disabled={busy}>{busy ? 'Uploading…' : 'Upload and create drafts'}</Button></div>
+          <form onSubmit={upload} noValidate>
+            <div className="f">
+              <label htmlFor="intake-file">CSV file<Required /></label>
+              <input id="intake-file" type="file" accept=".csv,text/csv" required aria-required="true" aria-describedby="intake-file-h" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+              <p id="intake-file-h" className="h">Columns: full_name, date_of_birth (YYYY-MM-DD), amount (pesos), tenor_months, purpose. Up to 200 rows, 64 KB.</p>
+            </div>
+            {error && <div className="mb-3"><Alert>{error}</Alert></div>}
+            <Button type="submit" variant="primary" disabled={busy}>{busy ? 'Uploading…' : 'Upload and create drafts'}</Button>
           </form>
         </Card>
 
         {current && (
-          <Card title={`Results — ${current.batch.filename}`} aside={<span className="text-xs">{current.batch.createdCount} created · {current.batch.duplicateCount} duplicate · {current.batch.invalidCount} invalid</span>}>
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead className="text-left text-xs uppercase tracking-wider text-slate-500">
-                  <tr><th className="px-2 py-1">Row</th><th className="px-2 py-1">Applicant</th><th className="px-2 py-1 text-right">Amount</th><th className="px-2 py-1">Tenor</th><th className="px-2 py-1">Result</th><th className="px-2 py-1">Details</th></tr>
+          <Card flush title={`Results — ${current.batch.filename}`} aside={<span className="muted">{current.batch.createdCount} created · {current.batch.duplicateCount} duplicate · {current.batch.invalidCount} invalid</span>}>
+            <div style={{ overflowX: 'auto' }}>
+              <table className="t">
+                <thead>
+                  <tr><th>Row</th><th>Applicant</th><th className="r">Amount</th><th>Tenor</th><th>Result</th><th>Details</th></tr>
                 </thead>
                 <tbody>
                   {current.rows.map((r) => (
-                    <tr key={r.id} className="border-t border-slate-100 align-top">
-                      <td className="px-2 py-1.5 tabular-nums">{r.rowNumber}</td>
-                      <td className="px-2 py-1.5 font-semibold text-ink-800">{r.parsed?.fullName || '—'}<div className="text-xs font-normal">{r.parsed?.dateOfBirth}</div></td>
-                      <td className="px-2 py-1.5 text-right tabular-nums">{r.parsed?.amountCentavos ? peso(r.parsed.amountCentavos) : '—'}</td>
-                      <td className="px-2 py-1.5">{r.parsed?.tenorMonths ? `${r.parsed.tenorMonths} mo` : '—'}</td>
-                      <td className="px-2 py-1.5"><span className={`rounded-full px-2 py-0.5 text-xs font-bold ${ROW_STYLE[r.status].cls}`}>{ROW_STYLE[r.status].label}</span></td>
-                      <td className="px-2 py-1.5">
-                        {r.applicationId && <Link className="font-mono text-amber-700 hover:underline" href={`/applications/${r.applicationId}`}>{r.applicationReference}</Link>}
-                        {r.errors.length > 0 && <ul className="list-disc pl-4 text-xs">{r.errors.map((e) => <li key={e}>{e}</li>)}</ul>}
+                    <tr key={r.id} style={{ verticalAlign: 'top' }}>
+                      <td className="mono">{r.rowNumber}</td>
+                      <td className="strong">{r.parsed?.fullName || '—'}<div className="muted">{r.parsed?.dateOfBirth}</div></td>
+                      <td className="r mono">{r.parsed?.amountCentavos ? peso(r.parsed.amountCentavos) : '—'}</td>
+                      <td>{r.parsed?.tenorMonths ? `${r.parsed.tenorMonths} mo` : '—'}</td>
+                      <td><Pill tone={ROW_STYLE[r.status].tone}>{ROW_STYLE[r.status].label}</Pill></td>
+                      <td>
+                        {r.applicationId && <Link className="mono" href={`/applications/${r.applicationId}`}>{r.applicationReference}</Link>}
+                        {r.errors.length > 0 && <ul className="list-disc pl-4 muted">{r.errors.map((e) => <li key={e}>{e}</li>)}</ul>}
                       </td>
                     </tr>
                   ))}
@@ -83,18 +90,26 @@ export default function Intake() {
           </Card>
         )}
 
-        <Card title="Batch history">
-          {!history && <p className="text-sm">Loading…</p>}
-          {history?.length === 0 && <p className="text-sm">No files uploaded yet.</p>}
+        <Card title="Batch history" flush>
+          {!history && <p className="muted p-4">Loading…</p>}
+          {history?.length === 0 && <Empty title="No files uploaded yet." />}
           {history && history.length > 0 && (
-            <ul className="grid gap-1 text-sm">
-              {history.map((b) => (
-                <li key={b.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 py-1.5 first:border-0">
-                  <button className="font-semibold text-amber-700 hover:underline" onClick={() => open(b.id)}>{b.filename}</button>
-                  <span className="text-xs">{b.totalRows} rows: {b.createdCount} created, {b.duplicateCount} duplicate, {b.invalidCount} invalid · {b.uploadedBy.name} · {new Date(b.createdAt).toLocaleString()}</span>
-                </li>
-              ))}
-            </ul>
+            <div style={{ overflowX: 'auto' }}>
+              <table className="t">
+                <thead><tr><th>File</th><th className="r">Rows</th><th>Result</th><th>Uploaded by</th><th>When</th></tr></thead>
+                <tbody>
+                  {history.map((b) => (
+                    <tr key={b.id}>
+                      <td><Button variant="ghost" size="sm" type="button" onClick={() => open(b.id)} aria-label={`Show results for ${b.filename}`}>{b.filename}</Button></td>
+                      <td className="r mono">{b.totalRows}</td>
+                      <td className="muted">{b.createdCount} created, {b.duplicateCount} duplicate, {b.invalidCount} invalid</td>
+                      <td>{b.uploadedBy.name}</td>
+                      <td className="muted">{new Date(b.createdAt).toLocaleString()}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
         </Card>
       </div>

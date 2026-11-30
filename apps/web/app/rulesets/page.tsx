@@ -1,7 +1,7 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
 import { Shell } from '@/components/shell';
-import { Alert, Button, Card, ConfirmDialog, inputCls, Required } from '@/components/ui';
+import { Alert, Button, Card, ConfirmDialog, Empty, inputCls, Kpi, PageHeader, Pill, Required } from '@/components/ui';
 import { api } from '@/lib/api';
 import { getUser } from '@/lib/session';
 import type { ConfigEvent, Product, Ruleset, RulesetParams } from '@/lib/types';
@@ -17,9 +17,8 @@ const FIELDS: Array<{ k: keyof Editable; label: string; hint: string }> = [
   { k: 'incomeMismatchBps', label: 'Income mismatch (bps)', hint: '1000 = 10%' },
   { k: 'ltvCapBps', label: 'Home loan LTV cap (bps)', hint: '8000 = 80%' },
 ];
-const STATUS_STYLE: Record<Ruleset['status'], string> = {
-  LIVE: 'bg-emerald-50 text-emerald-800', SHADOW: 'bg-blue-50 text-blue-800', PENDING_APPROVAL: 'bg-amber-50 text-amber-800',
-  DRAFT: 'bg-slate-100 text-slate-700', RETIRED: 'bg-slate-100 text-slate-400', REJECTED: 'bg-red-50 text-red-700',
+const STATUS_TONE: Record<Ruleset['status'], 'ok' | 'info' | 'warn' | '' | 'dark' | 'bad'> = {
+  LIVE: 'ok', SHADOW: 'info', PENDING_APPROVAL: 'warn', DRAFT: '', RETIRED: 'dark', REJECTED: 'bad',
 };
 
 /** PRD F8: change policy thresholds safely — draft, test, second-user approval, shadow, live, kill switch. */
@@ -69,18 +68,23 @@ export default function Rulesets() {
 
   return (
     <Shell>
-      <p className="text-xs font-bold uppercase tracking-widest text-amber-700">Credit risk</p>
-      <h1 className="mb-1 text-2xl font-extrabold text-ink-800">Rules and kill switch</h1>
-      <p className="mb-4 max-w-3xl text-sm">Policy thresholds are versioned. A change is drafted, tested against past decisions, approved by a second credit-risk user, optionally run in shadow, then made live. Applications keep the version that was live when they were created.</p>
+      <PageHeader eyebrow="Configuration" title="Rules and kill switch"
+        description="Policy thresholds are versioned. A change is drafted, tested against past decisions, approved by a second credit-risk user, optionally run in shadow, then made live. Applications keep the version that was live when they were created." />
       {msg && <div className="mb-3"><Alert tone={msg.tone}>{msg.text}</Alert></div>}
-      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(300px,1fr)]">
+      <div className="grid g4 mb-4 gap-3">
+        <Kpi label="Live" value={rows.find((x) => x.status === 'LIVE')?.version ?? '—'} />
+        <Kpi label="In shadow" value={rows.filter((x) => x.status === 'SHADOW').length} />
+        <Kpi label="Awaiting approval" value={rows.filter((x) => x.status === 'PENDING_APPROVAL').length} />
+        <Kpi label="Drafts" value={rows.filter((x) => x.status === 'DRAFT').length} />
+      </div>
+      <div className="split">
         <div className="grid min-w-0 gap-4">
           {product && (
             <Card title={`Kill switch · ${product.name}`}>
-              <div className="flex flex-wrap items-center gap-3 text-sm">
+              <div className="flex flex-wrap items-center gap-3">
                 {product.automationPaused
                   ? <Alert tone="error">Automatic decisions are PAUSED: every new case goes to manual review (sanctions and age still decline).</Alert>
-                  : <span>Automatic decisions are on.</span>}
+                  : <Pill tone="ok">Automatic decisions are on.</Pill>}
                 <Button variant={product.automationPaused ? 'primary' : 'danger'} onClick={() => act(product.automationPaused ? 'Resume automatic decisions?' : 'Pause all automatic decisions?', product.automationPaused ? 'New cases are decided automatically again.' : 'Takes effect immediately: every new decision for this product goes to manual review.', product.automationPaused ? 'Resume' : 'Pause', () => post(`/products/${product.id}/kill-switch`, { paused: !product.automationPaused }))}>
                   {product.automationPaused ? 'Resume automation' : 'Pause automation'}
                 </Button>
@@ -90,28 +94,39 @@ export default function Rulesets() {
           {rows.map((r) => {
             const mine = r.createdBy?.id === me?.id;
             return (
-              <Card key={r.id} title={r.version} aside={<span className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${STATUS_STYLE[r.status]}`}>{r.status.replace('_', ' ')}</span>}>
-                <div className="grid gap-2 text-sm">
+              <Card key={r.id} title={r.version} aside={<Pill tone={STATUS_TONE[r.status]}>{r.status.replace('_', ' ')}</Pill>}>
+                <div className="grid gap-3">
                   {r.notes && <p>“{r.notes}”</p>}
-                  <dl className="grid grid-cols-2 gap-x-3 gap-y-0.5 sm:grid-cols-4">
-                    {FIELDS.map(({ k, label }) => <div key={k} className="contents"><dt className="text-xs">{label}</dt><dd className="font-mono text-ink-800">{r.params[k] ?? '—'}</dd></div>)}
+                  <dl className="kv">
+                    {FIELDS.map(({ k, label }) => <div key={k} className="fld"><dt>{label}</dt><dd className="mono">{r.params[k] ?? '—'}</dd></div>)}
                   </dl>
-                  <p className="text-xs">Drafted by {r.createdBy?.name ?? 'system'}{r.approvedBy && <> · approved by {r.approvedBy.name}</>}</p>
+                  <p className="muted">Drafted by {r.createdBy?.name ?? 'system'}{r.approvedBy && <> · approved by {r.approvedBy.name}</>}</p>
                   {r.testReport && (
-                    <div className="rounded-lg bg-slate-50 p-2 text-xs">
-                      <b>Test harness:</b> {r.testReport.total} past decisions replayed, {r.testReport.changed} would change.
-                      {Object.entries(r.testReport.transitions).map(([k, n]) => <span key={k} className="ml-2 rounded bg-white px-1.5 font-mono">{k}: {n}</span>)}
+                    <div>
+                      <p className="sec-t" style={{ marginTop: 0 }}>Test harness</p>
+                      <p className="muted mb-2">{r.testReport.total} past decisions replayed, {r.testReport.changed} would change.</p>
+                      {Object.keys(r.testReport.transitions).length > 0 && (
+                        <div className="diff">{Object.entries(r.testReport.transitions).map(([k, n]) => <div key={k} className="m">{k}: {n}</div>)}</div>
+                      )}
                     </div>
                   )}
-                  {shadow[r.id] && <div className="rounded-lg bg-blue-50 p-2 text-xs text-blue-800"><b>Shadow report:</b> {shadow[r.id].decisions} live decisions, {shadow[r.id].agree} agree, {shadow[r.id].disagree} disagree {Object.entries(shadow[r.id].disagreements).map(([k, n]) => <span key={k} className="ml-1 font-mono">{k}: {n}</span>)}</div>}
+                  {shadow[r.id] && (
+                    <div>
+                      <p className="sec-t" style={{ marginTop: 0 }}>Shadow report</p>
+                      <p className="muted mb-2">{shadow[r.id].decisions} live decisions, {shadow[r.id].agree} agree, {shadow[r.id].disagree} disagree</p>
+                      {Object.keys(shadow[r.id].disagreements).length > 0 && (
+                        <div className="diff">{Object.entries(shadow[r.id].disagreements).map(([k, n]) => <div key={k} className="m">{k}: {n}</div>)}</div>
+                      )}
+                    </div>
+                  )}
                   <div className="flex flex-wrap gap-2">
                     {r.status === 'DRAFT' && mine && <Button onClick={() => act(`Test ${r.version}?`, 'Replays every stored decision with these thresholds and shows what would change. Nothing is changed.', 'Run test', () => post(`/rulesets/${r.id}/test`))}>Run test harness</Button>}
                     {r.status === 'DRAFT' && mine && <Button variant="primary" disabled={!r.testReport} onClick={() => act(`Submit ${r.version} for approval?`, 'Another credit-risk user must approve it.', 'Submit', () => post(`/rulesets/${r.id}/submit`))}>Submit for approval</Button>}
                     {r.status === 'PENDING_APPROVAL' && !mine && <Button onClick={() => act(`Approve ${r.version} into shadow?`, 'It runs alongside the live ruleset on every new decision and records what it would have decided, without acting.', 'Approve to shadow', () => post(`/rulesets/${r.id}/approve`, { mode: 'SHADOW' }))}>Approve to shadow</Button>}
                     {(r.status === 'PENDING_APPROVAL' || (r.status === 'SHADOW' && r.approvedBy?.id !== me?.id)) && !mine && <Button variant="primary" onClick={() => act(`Make ${r.version} live?`, 'New applications use it from now on. Applications already created keep their version.', 'Make live', () => post(`/rulesets/${r.id}/approve`, { mode: 'LIVE' }))}>Make live</Button>}
                     {((r.status === 'DRAFT' && mine) || (['PENDING_APPROVAL', 'SHADOW'].includes(r.status) && !mine)) && <Button variant="danger" onClick={() => act(`Reject ${r.version}?`, 'It can no longer be published.', 'Reject', () => post(`/rulesets/${r.id}/reject`))}>Reject</Button>}
-                    {mine && ['PENDING_APPROVAL', 'SHADOW'].includes(r.status) && <span className="text-xs">You drafted this; another credit-risk user must approve it.</span>}
-                    {!mine && r.status === 'SHADOW' && r.approvedBy?.id === me?.id && <span className="text-xs">You approved the shadow run; a different credit-risk user must make it live.</span>}
+                    {mine && ['PENDING_APPROVAL', 'SHADOW'].includes(r.status) && <span className="muted">You drafted this; another credit-risk user must approve it.</span>}
+                    {!mine && r.status === 'SHADOW' && r.approvedBy?.id === me?.id && <span className="muted">You approved the shadow run; a different credit-risk user must make it live.</span>}
                   </div>
                 </div>
               </Card>
@@ -120,18 +135,20 @@ export default function Rulesets() {
         </div>
         <div className="grid min-w-0 gap-4">
           <Card title="Draft a change">
-            <form className="grid gap-2" onSubmit={draft} noValidate>
+            <form onSubmit={draft} noValidate>
               {FIELDS.map(({ k, label, hint }) => (
-                <div key={k}><label htmlFor={`f-${k}`} className="text-sm font-medium">{label}<Required /></label>
-                  <input id={`f-${k}`} inputMode="numeric" className={inputCls} value={form[k] ?? ''} onChange={(e) => setForm({ ...form, [k]: e.target.value })} required aria-required />
-                  {hint && <p className="text-xs">{hint}</p>}</div>
+                <div key={k} className="f"><label htmlFor={`f-${k}`}>{label}<Required /></label>
+                  <input id={`f-${k}`} inputMode="numeric" className={inputCls} value={form[k] ?? ''} onChange={(e) => setForm({ ...form, [k]: e.target.value })} required aria-required aria-describedby={hint ? `f-${k}-h` : undefined} />
+                  {hint && <p id={`f-${k}-h`} className="h">{hint}</p>}</div>
               ))}
-              <div><label htmlFor="f-notes" className="text-sm font-medium">Why</label><textarea id="f-notes" rows={2} maxLength={1000} className={inputCls} value={notes} onChange={(e) => setNotes(e.target.value)} /></div>
+              <div className="f"><label htmlFor="f-notes">Why</label><textarea id="f-notes" rows={2} maxLength={1000} className={inputCls} value={notes} onChange={(e) => setNotes(e.target.value)} /></div>
               <Button type="submit" variant="primary">Create draft</Button>
             </form>
           </Card>
           <Card title="Configuration history">
-            <ol className="space-y-2 text-sm">{events.map((e) => <li key={e.id}><b className="text-ink-800">{e.action.replace(/_/g, ' ').toLowerCase()}</b> {typeof e.payload.version === 'string' && <span className="font-mono text-xs">{e.payload.version}</span>}<div className="text-xs">{e.actorLabel} · {new Date(e.createdAt).toLocaleString()}</div></li>)}</ol>
+            {events.length === 0 ? <Empty title="No configuration changes yet." /> : (
+              <ol className="hist">{events.map((e) => <li key={e.id}><b>{e.action.replace(/_/g, ' ').toLowerCase()}</b> {typeof e.payload.version === 'string' && <span className="mono">{e.payload.version}</span>}<small>{e.actorLabel} · {new Date(e.createdAt).toLocaleString()}</small></li>)}</ol>
+            )}
           </Card>
         </div>
       </div>

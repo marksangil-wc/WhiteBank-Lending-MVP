@@ -1,6 +1,6 @@
 @import "tailwindcss";
+@import "./design-system.css";
 @theme {
   --color-ink-900: #1E1E29; --color-ink-800: #2D2D3D;
   --color-gold-500: #D88728; --color-page: #F5F5F9;
 }
-body { background: var(--color-page); color: #52526A; }

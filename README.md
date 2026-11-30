@@ -4,6 +4,24 @@ A personal loan, from application to booking: automated decision, referral revie
 
 > Bureau, KYC/AML, core banking and disbursement are **simulated** inside this repo (`apps/api/src/simulators`), each behind a port in `packages/contracts`. No real provider is called. All data is synthetic.
 
+## Deploy (Render)
+Three resources in the **same region** (e.g. Singapore) so the API reaches the database over Render's private network.
+
+1. **Postgres** – any plan. Copy its **Internal Database URL**.
+2. **API – Web Service** (Node, repo root):
+   - Build: `corepack enable && pnpm install --frozen-lockfile --prod=false && pnpm --filter @whitebank/contracts build && pnpm --filter @whitebank/api build`
+   - Start: `cd apps/api && pnpm start:prod` (runs migrations, the idempotent seed, then the API)
+   - Health check path: `/health`
+   - Env: `DATABASE_URL` (internal URL), `JWT_SECRET` (generate, 32+ chars), `DEMO_MODE=true`, `NODE_ENV=production`,
+     `TRUST_PROXY=1`, `WEB_ORIGIN=https://<web-service>.onrender.com`, `NODE_VERSION=22`
+3. **Web – Web Service** (Node, repo root):
+   - Build: `corepack enable && pnpm install --frozen-lockfile --prod=false && pnpm --filter @whitebank/contracts build && pnpm --filter @whitebank/web build`
+   - Start: `pnpm --filter @whitebank/web start`
+   - Env: `NEXT_PUBLIC_API_URL=https://<api-service>.onrender.com` (baked in at build time: redeploy after changing it), `NODE_VERSION=22`
+
+`--prod=false` keeps dev dependencies (TypeScript, Nest CLI types) when `NODE_ENV=production` is set. Free instances
+sleep when idle: open both URLs a minute before a demo. Demo mode makes sign-in passwordless — synthetic data only.
+
 ## Docs
 - [Product and technical design notes](docs/design-notes.md): scope, journey, diagrams, security boundaries, decisions, limitations
 - [AI-assisted development evidence](docs/ai-evidence.md)

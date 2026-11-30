@@ -8,6 +8,7 @@ import { configureApp } from './bootstrap';
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
   configureApp(app);
-  await app.listen(Number(process.env.API_PORT ?? 4000));
+  // Hosts like Render assign the port through PORT; API_PORT is the local default.
+  await app.listen(Number(process.env.PORT ?? process.env.API_PORT ?? 4000));
 }
 bootstrap();

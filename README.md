@@ -24,5 +24,17 @@ pnpm --filter @whitebank/api test:unit  # unit only, no database
 Integration tests boot the real Nest app over HTTP against a throwaway PostgreSQL started by
 `embedded-postgres` (no Docker needed). Set `TEST_DATABASE_URL` to use your own server instead.
 
+## API (Swagger at `/docs`)
+| Step | Endpoint | Role |
+|---|---|---|
+| Create / submit | `POST /applications`, `POST /applications/:id/submit` | Loan officer |
+| Recommend | `POST /applications/:id/recommend` | Loan officer |
+| Approve / decline / escalate | `POST /applications/:id/decide`, `/escalate` | Approver |
+| Prepare / confirm booking | `POST /applications/:id/booking/prepare`, `/booking/confirm` (Idempotency-Key) | Loan operations (two users) |
+| Disburse | `POST /applications/:id/disburse` (Idempotency-Key) | Loan operations |
+| Case, history, checks | `GET /applications/:id`, `/reconciliation`, `/decisions/:id/reproduce` | Any role that can see the case |
+| Simulated failures | `PUT /simulation` `{ provider, mode }` | Any signed-in user (demo only) |
+
 ## Money
-All amounts are integer centavos (`bigint`). The rounding rule is documented in `docs/design-notes.md` (to come with the booking slice).
+All amounts are integer centavos (`bigint`). Rounding and duplicate protection are documented in
+[`docs/design-notes.md`](docs/design-notes.md).

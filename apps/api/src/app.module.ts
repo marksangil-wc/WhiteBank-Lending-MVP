@@ -5,6 +5,8 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { ApplicationsController } from './applications/applications.controller';
 import { ApplicationsService } from './applications/applications.service';
 import { AuthController } from './auth/auth.controller';
+import { BookingController } from './booking/booking.controller';
+import { BookingService } from './booking/booking.service';
 import { CatalogController } from './catalog/catalog.controller';
 import { AuthGuard } from './auth/auth.guard';
 import { PostgresConnectionOptions } from 'typeorm/driver/postgres/PostgresConnectionOptions';
@@ -26,7 +28,7 @@ const pgOptions = AppDataSource.options as PostgresConnectionOptions; // data-so
     JwtModule.register({ global: true, secret: process.env.JWT_SECRET ?? 'change-me-dev-only', signOptions: { expiresIn: '8h' } }),
     SimulatorsModule,
   ],
-  controllers: [AuthController, HealthController, CatalogController, ApplicationsController, ReviewController],
-  providers: [{ provide: APP_GUARD, useClass: AuthGuard }, WorkflowService, ApplicationsService, ReviewService],
+  controllers: [AuthController, HealthController, CatalogController, ApplicationsController, ReviewController, BookingController],
+  providers: [{ provide: APP_GUARD, useClass: AuthGuard }, WorkflowService, ApplicationsService, ReviewService, BookingService],
 })
 export class AppModule {}

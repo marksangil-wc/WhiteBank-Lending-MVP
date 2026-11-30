@@ -31,7 +31,7 @@ export function canTransition(from: ApplicationStatus, to: ApplicationStatus, ac
 
 /** Which statuses each role may see. Loan officers also see cases they created. */
 export const VISIBLE_STATUSES: Record<Role, ApplicationStatus[]> = {
-  LOAN_OFFICER: ['DRAFT', 'SUBMITTED', 'REFERRED', 'RECOMMENDED', 'AUTO_APPROVED', 'AUTO_DECLINED', 'APPROVED', 'DECLINED', 'ESCALATED', 'WITHDRAWN'],
+  LOAN_OFFICER: ['DRAFT', 'SUBMITTED', 'REFERRED', 'RECOMMENDED', 'AUTO_APPROVED', 'AUTO_DECLINED', 'APPROVED', 'DECLINED', 'ESCALATED', 'WITHDRAWN', 'BOOKING_PENDING', 'BOOKED', 'DISBURSED'],
   APPROVER: ['RECOMMENDED', 'ESCALATED', 'APPROVED', 'DECLINED'],
   LOAN_OPERATIONS: ['AUTO_APPROVED', 'APPROVED', 'BOOKING_PENDING', 'BOOKED', 'DISBURSED'],
 };

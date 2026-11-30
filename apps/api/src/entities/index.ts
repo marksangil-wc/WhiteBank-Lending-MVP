@@ -1,8 +1,8 @@
 import {
   Column, CreateDateColumn, Entity, Index, JoinColumn, ManyToOne, OneToMany, OneToOne,
-  PrimaryGeneratedColumn, Unique, UpdateDateColumn, VersionColumn,
+  PrimaryColumn, PrimaryGeneratedColumn, Unique, UpdateDateColumn, VersionColumn,
 } from 'typeorm';
-import type { ApplicationStatus, Role } from '@whitebank/contracts';
+import type { ApplicationStatus, CoreBookingResult, Role } from '@whitebank/contracts';
 
 /** Money is always integer centavos in a bigint column, surfaced as a string. */
 const centavos = { type: 'bigint' as const };
@@ -155,7 +155,45 @@ export class ActivityEvent {
   @CreateDateColumn() createdAt!: Date;
 }
 
+/** Step 1 of the two-person booking: prepared by one ops user, confirmed by another. */
+@Entity('booking_requests')
+export class BookingRequest {
+  @PrimaryGeneratedColumn('uuid') id!: string;
+  @Column({ unique: true }) applicationId!: string;
+  @Column({ ...centavos }) principalCentavos!: string;
+  @Column({ type: 'int' }) tenorMonths!: number;
+  @Column({ type: 'int' }) annualRateBps!: number;
+  @Column({ type: 'date' }) firstDueDate!: string;
+  @Column() destinationAccount!: string;
+  @ManyToOne(() => User, { eager: true }) @JoinColumn() preparedBy!: User;
+  @CreateDateColumn() createdAt!: Date;
+}
+
+/**
+ * SIMULATOR STORAGE — stands in for the core banking system's own database.
+ * Lending never reads it directly; only the simulated core adapter does.
+ */
+@Entity('sim_core_loans')
+export class SimCoreLoan {
+  @PrimaryColumn() idempotencyKey!: string;
+  @Column({ unique: true }) applicationId!: string;
+  @Column({ unique: true }) accountNumber!: string;
+  @Column({ type: 'jsonb' }) result!: CoreBookingResult;
+  @CreateDateColumn() createdAt!: Date;
+}
+
+/** SIMULATOR STORAGE — stands in for the payment rail's records. */
+@Entity('sim_disbursements')
+export class SimDisbursement {
+  @PrimaryColumn() idempotencyKey!: string;
+  @Column({ unique: true }) accountNumber!: string;
+  @Column() reference!: string;
+  @Column({ ...centavos }) amountCentavos!: string;
+  @CreateDateColumn() createdAt!: Date;
+}
+
 export const ENTITIES = [
   User, Applicant, LoanProduct, Application, DecisionRecord, Recommendation,
   Approval, LoanAccount, ScheduleLine, Disbursement, ActivityEvent,
+  BookingRequest, SimCoreLoan, SimDisbursement,
 ];

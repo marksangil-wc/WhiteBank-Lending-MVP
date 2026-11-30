@@ -2,6 +2,7 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
+import { navFor } from '@/lib/nav';
 import { getUser, ROLE_LABEL, signOut, type SessionUser } from '@/lib/session';
 
 export function Shell({ children }: { children: ReactNode }) {
@@ -13,13 +14,7 @@ export function Shell({ children }: { children: ReactNode }) {
   useEffect(() => { const u = getUser(); if (!u) router.replace('/sign-in'); else setUser(u); }, [router]);
   if (!user) return null;
 
-  const nav = [
-    { href: '/queue', label: 'Work queue' },
-    ...(user.role === 'LOAN_OFFICER' || user.role === 'BRANCH_OFFICER' ? [{ href: '/applications/new', label: user.role === 'BRANCH_OFFICER' ? 'Assisted application' : 'New application' }] : []),
-    ...(user.role === 'CREDIT_RISK' ? [{ href: '/rulesets', label: 'Rules and kill switch' }] : []),
-    ...(user.role === 'COMPLIANCE' ? [{ href: '/compliance', label: 'AML escalations' }] : []),
-    { href: '/simulation', label: 'Simulated services' },
-  ];
+  const nav = navFor(user.role);
 
   return (
     <div className="md:grid md:min-h-screen md:grid-cols-[232px_minmax(0,1fr)]">

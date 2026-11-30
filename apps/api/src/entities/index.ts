@@ -4,6 +4,10 @@ import {
 } from 'typeorm';
 import type { ApplicationStatus, CoreBookingResult, PayslipExtraction, Role, StatementAnalysis } from '@whitebank/contracts';
 import type { RulesetParams } from '../decision/decision-engine';
+import type { EntityClass } from './entity-class';
+import { COLLECTIONS_ENTITIES } from './modules/collections';
+import { HOME_LOAN_ENTITIES } from './modules/home-loan';
+import { INTAKE_ENTITIES } from './modules/intake';
 
 /** Money is always integer centavos in a bigint column, surfaced as a string. */
 const centavos = { type: 'bigint' as const };
@@ -61,7 +65,7 @@ export class Application {
   @Column({ type: 'varchar', nullable: true }) consentVersion!: string | null;
   @Column({ type: 'timestamptz', nullable: true }) consentGivenAt!: Date | null;
   /** Where the application was captured: by a loan officer, or assisted at a branch (PRD F3). */
-  @Column({ type: 'varchar', default: 'STAFF' }) channel!: 'STAFF' | 'BRANCH';
+  @Column({ type: 'varchar', default: 'STAFF' }) channel!: 'STAFF' | 'BRANCH' | 'INTAKE';
   /** Ruleset live when the application was created; in-flight cases keep it after a new version is published (PRD F8). */
   @Column({ type: 'varchar', default: 'ruleset-v1' }) rulesetVersion!: string;
   /** Income confirmed by staff from the payslip, when one was scanned (PRD F3). */
@@ -311,9 +315,12 @@ export class SimDisbursement {
   @CreateDateColumn() createdAt!: Date;
 }
 
-export const ENTITIES = [
+const CORE_ENTITIES: EntityClass[] = [
   User, Applicant, LoanProduct, Application, DecisionRecord, Recommendation,
   Approval, LoanAccount, ScheduleLine, Disbursement, ActivityEvent,
   BookingRequest, SimCoreLoan, SimDisbursement, Offer, SimESignEnvelope,
   InformationRequest, ComplianceEscalation, DocumentExtraction, Ruleset, ConfigEvent,
 ];
+
+/** Every entity: the core set plus each track's own list (entities/modules/*), so tracks never edit this line. */
+export const ENTITIES: EntityClass[] = [...CORE_ENTITIES, ...INTAKE_ENTITIES, ...HOME_LOAN_ENTITIES, ...COLLECTIONS_ENTITIES];

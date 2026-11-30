@@ -7,12 +7,12 @@ const STATUS_STYLE: Record<Status, string> = {
   AUTO_APPROVED: 'bg-emerald-50 text-emerald-800', APPROVED: 'bg-emerald-50 text-emerald-800',
   REFERRED: 'bg-amber-50 text-amber-800', INFO_REQUESTED: 'bg-amber-50 text-amber-800', RECOMMENDED: 'bg-blue-50 text-blue-800', ESCALATED: 'bg-amber-50 text-amber-800',
   AUTO_DECLINED: 'bg-red-50 text-red-800', DECLINED: 'bg-red-50 text-red-800', WITHDRAWN: 'bg-slate-100 text-slate-500',
-  OFFER_ACCEPTED: 'bg-emerald-50 text-emerald-800', BOOKING_PENDING: 'bg-blue-50 text-blue-800', BOOKED: 'bg-indigo-50 text-indigo-800', DISBURSED: 'bg-emerald-100 text-emerald-900',
+  OFFER_ACCEPTED: 'bg-emerald-50 text-emerald-800', COMMITTEE_REVIEW: 'bg-blue-50 text-blue-800', BOOKING_PENDING: 'bg-blue-50 text-blue-800', BOOKED: 'bg-indigo-50 text-indigo-800', DISBURSED: 'bg-emerald-100 text-emerald-900',
 };
 export const STATUS_LABEL: Record<Status, string> = {
   DRAFT: 'Draft', SUBMITTED: 'Deciding', AUTO_APPROVED: 'Auto-approved', APPROVED: 'Approved', REFERRED: 'Referred', INFO_REQUESTED: 'Waiting for documents',
   RECOMMENDED: 'Awaiting approver', ESCALATED: 'Escalated', AUTO_DECLINED: 'Auto-declined', DECLINED: 'Declined',
-  WITHDRAWN: 'Withdrawn', OFFER_ACCEPTED: 'Offer signed', BOOKING_PENDING: 'Booking pending', BOOKED: 'Booked', DISBURSED: 'Disbursed',
+  WITHDRAWN: 'Withdrawn', OFFER_ACCEPTED: 'Offer signed', COMMITTEE_REVIEW: 'With credit committee', BOOKING_PENDING: 'Booking pending', BOOKED: 'Booked', DISBURSED: 'Disbursed',
 };
 
 export function StatusPill({ status }: { status: Status }) {

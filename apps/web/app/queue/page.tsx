@@ -15,6 +15,7 @@ const MY_ACTION: Record<Role, Status[]> = {
   COMPLIANCE: ['AUTO_DECLINED'],
   BRANCH_OFFICER: ['DRAFT'],
   CREDIT_RISK: [], // credit risk never acts on a case
+  COLLECTOR: [], // filled in by the F7 track
 };
 
 export default function Queue() {

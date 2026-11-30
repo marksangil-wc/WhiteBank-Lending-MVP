@@ -4,17 +4,13 @@ import { Shell } from '@/components/shell';
 import { Alert, Card } from '@/components/ui';
 import { api } from '@/lib/api';
 import { getUser } from '@/lib/session';
+import { CORE_SIM_PROVIDERS } from '@/lib/sim-providers';
+import { COLLECTIONS_SIM_PROVIDERS } from '@/lib/modules/collections';
+import { HOME_LOAN_SIM_PROVIDERS } from '@/lib/modules/home-loan';
+import { INTAKE_SIM_PROVIDERS } from '@/lib/modules/intake';
 
 type Mode = 'ok' | 'outage' | 'timeout';
-const PROVIDERS = [
-  { key: 'bureau', name: 'Credit bureau', note: 'Outage or timeout at submit → case is referred to manual review, never declined.' },
-  { key: 'kycAml', name: 'KYC / AML screening', note: 'Outage or timeout at submit → case is referred.' },
-  { key: 'ocr', name: 'Payslip OCR', note: 'Outage or timeout when scanning a payslip → nothing stored; scan again.' },
-  { key: 'statements', name: 'Bank-statement analysis', note: 'Outage or timeout when recording documents → the request stays open; retry.' },
-  { key: 'esign', name: 'E-signature', note: 'Outage → offer not signed, case unchanged. Timeout → signed but the reply is lost; a retry records the same envelope once.' },
-  { key: 'core', name: 'Core banking', note: 'Outage → nothing booked. Timeout → booked in the core but the reply is lost. Retry is safe either way.' },
-  { key: 'disbursement', name: 'Disbursement', note: 'Timeout → payment sent but the reply is lost. Retry pays out once.' },
-] as const;
+const PROVIDERS = [...CORE_SIM_PROVIDERS, ...INTAKE_SIM_PROVIDERS, ...HOME_LOAN_SIM_PROVIDERS, ...COLLECTIONS_SIM_PROVIDERS];
 
 export default function Simulation() {
   const [modes, setModes] = useState<Record<string, Mode> | null>(null);

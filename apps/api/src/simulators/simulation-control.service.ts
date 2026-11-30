@@ -1,12 +1,14 @@
 import { Injectable } from '@nestjs/common';
 import { ProviderUnavailableError, SimulationMode } from '@whitebank/contracts';
 
-export type ProviderName = 'bureau' | 'kycAml' | 'ocr' | 'statements' | 'esign' | 'core' | 'disbursement';
+/** Every simulated provider. appraisal (F5) and servicing/reminders (F7) are reserved for their tracks. */
+export const PROVIDER_NAMES = ['bureau', 'kycAml', 'ocr', 'statements', 'esign', 'core', 'disbursement', 'appraisal', 'servicing', 'reminders'] as const;
+export type ProviderName = (typeof PROVIDER_NAMES)[number];
 
 /** Runtime switch to force outages/timeouts per simulated provider (demo + tests). */
 @Injectable()
 export class SimulationControl {
-  private modes: Record<ProviderName, SimulationMode> = { bureau: 'ok', kycAml: 'ok', ocr: 'ok', statements: 'ok', esign: 'ok', core: 'ok', disbursement: 'ok' };
+  private modes = Object.fromEntries(PROVIDER_NAMES.map((p) => [p, 'ok'])) as Record<ProviderName, SimulationMode>;
   get(p: ProviderName) { return this.modes[p]; }
   set(p: ProviderName, mode: SimulationMode) { this.modes[p] = mode; }
   all() { return { ...this.modes }; }

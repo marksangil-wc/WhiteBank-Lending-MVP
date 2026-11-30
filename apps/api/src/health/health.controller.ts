@@ -3,10 +3,10 @@ import { isDemoMode } from '../config';
 import { IsIn } from 'class-validator';
 import type { SimulationMode } from '@whitebank/contracts';
 import { Public, Roles } from '../auth/roles.decorator';
-import { ProviderName, SimulationControl } from '../simulators/simulation-control.service';
+import { PROVIDER_NAMES, ProviderName, SimulationControl } from '../simulators/simulation-control.service';
 
 class SetModeDto {
-  @IsIn(['bureau', 'kycAml', 'ocr', 'statements', 'esign', 'core', 'disbursement']) provider!: ProviderName;
+  @IsIn(PROVIDER_NAMES) provider!: ProviderName;
   @IsIn(['ok', 'outage', 'timeout']) mode!: SimulationMode;
 }
 

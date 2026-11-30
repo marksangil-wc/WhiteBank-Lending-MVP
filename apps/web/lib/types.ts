@@ -1,10 +1,10 @@
 export type Status =
   | 'DRAFT' | 'SUBMITTED' | 'AUTO_APPROVED' | 'AUTO_DECLINED' | 'REFERRED' | 'INFO_REQUESTED' | 'RECOMMENDED' | 'ESCALATED'
-  | 'APPROVED' | 'DECLINED' | 'OFFER_ACCEPTED' | 'BOOKING_PENDING' | 'BOOKED' | 'DISBURSED' | 'WITHDRAWN';
+  | 'APPROVED' | 'DECLINED' | 'OFFER_ACCEPTED' | 'COMMITTEE_REVIEW' | 'BOOKING_PENDING' | 'BOOKED' | 'DISBURSED' | 'WITHDRAWN';
 
 export interface Applicant { id: string; fullName: string; dateOfBirth: string; monthlyIncomeCentavos: string; employer: string; employmentMonths: number }
 export interface Product { id: string; code: string; name: string; minAmountCentavos: string; maxAmountCentavos: string; minTenorMonths: number; maxTenorMonths: number; annualRateBps: number; autoApproveLimitCentavos: string }
-export interface Application { channel: 'STAFF' | 'BRANCH'; rulesetVersion: string; verifiedIncomeCentavos: string | null; referredAt: string | null; consentVersion: string | null; consentGivenAt: string | null; id: string; reference: string; applicant: Applicant; product: Product; amountCentavos: string; tenorMonths: number; purpose: string; status: Status; createdAt: string; updatedAt: string }
+export interface Application { channel: 'STAFF' | 'BRANCH' | 'INTAKE'; rulesetVersion: string; verifiedIncomeCentavos: string | null; referredAt: string | null; consentVersion: string | null; consentGivenAt: string | null; id: string; reference: string; applicant: Applicant; product: Product; amountCentavos: string; tenorMonths: number; purpose: string; status: Status; createdAt: string; updatedAt: string }
 export interface Decision {
   id: string; rulesetVersion: string; scorecardVersion: string; inputs: Record<string, unknown>;
   ruleResults: Array<{ code: string; name: string; outcome: 'PASS' | 'FAIL' | 'REFER'; detail: string }>;

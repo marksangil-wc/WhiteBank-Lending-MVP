@@ -2,7 +2,8 @@ import { ConflictException, ForbiddenException, Injectable } from '@nestjs/commo
 import { EntityManager } from 'typeorm';
 import type { ApplicationStatus } from '@whitebank/contracts';
 import { ActivityEvent, Application } from '../entities';
-import { Actor, canTransition } from './state-machine';
+import type { Role } from '@whitebank/contracts';
+import { Actor, canTransition, VISIBLE_STATUSES } from './state-machine';
 
 @Injectable()
 export class WorkflowService {
@@ -15,7 +16,7 @@ export class WorkflowService {
     if (!canTransition(from, to, actor)) {
       if (actor !== 'SYSTEM' && !canTransition(from, to, 'SYSTEM')) {
         // Distinguish "wrong state" from "wrong role" for clear errors.
-        const anyRoleCan = (['LOAN_OFFICER', 'BRANCH_OFFICER', 'APPROVER', 'LOAN_OPERATIONS', 'COMPLIANCE', 'CREDIT_RISK'] as const).some((role) => canTransition(from, to, { ...actor, role }));
+        const anyRoleCan = (Object.keys(VISIBLE_STATUSES) as Role[]).some((role) => canTransition(from, to, { ...actor, role }));
         if (anyRoleCan) throw new ForbiddenException(`Role ${actor.role} cannot move a case from ${from} to ${to}`);
       }
       throw new ConflictException(`Case is ${from}; it cannot move to ${to}`);

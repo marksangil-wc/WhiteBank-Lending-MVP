@@ -3,6 +3,9 @@ import { DataSource } from 'typeorm';
 import { AppDataSource } from './data-source';
 import { Applicant, LoanProduct, Ruleset, User } from '../entities';
 import { RULESET_V1 } from '../decision/decision-engine';
+import { seedCollections } from './seeds/collections';
+import { seedHomeLoan } from './seeds/home-loan';
+import { seedIntake } from './seeds/intake';
 
 const PHP = (pesos: number) => String(pesos * 100); // pesos → centavos
 
@@ -52,6 +55,11 @@ export async function seed(ds: DataSource) {
       if (!existing) await m.save(Applicant, a);
       else if (existing.simProfile !== a.simProfile) await m.update(Applicant, { id: existing.id }, { simProfile: a.simProfile });
     }
+
+    // Each track seeds its own data (db/seeds/*), so tracks never edit this file.
+    await seedIntake(m);
+    await seedHomeLoan(m);
+    await seedCollections(m);
   });
 }
 

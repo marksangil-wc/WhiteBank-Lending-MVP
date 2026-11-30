@@ -33,7 +33,7 @@ Before a borrower can request a loan they pass an identity check: ID document sc
 - **Provider:** Tencent Cloud eKYC (FaceID, global edition, web flow) when `TENCENT_SECRET_ID` and `TENCENT_SECRET_KEY` are
   set; otherwise a SIMULATED adapter behind the same `IdentityVerificationPort` (`ekyc` switch on the Simulated services page).
 - **Flow:** `POST /customer/ekyc` calls `ApplyWebVerificationBizTokenIntl` (CheckMode 1 = OCR + liveness + face compare,
-  `RedirectURL` = `<PUBLIC_API_URL>/customer/ekyc/complete`) and returns Tencent's `VerificationURL`; the app opens it in an
+  `IDCardType` from `TENCENT_EKYC_ID_CARD_TYPE`, default `InternationalIDPassport`, `RedirectURL` = `<PUBLIC_API_URL>/customer/ekyc/complete`) and returns Tencent's `VerificationURL`; the app opens it in an
   in-app browser. Tencent sends the browser back to `/customer/ekyc/complete?token=…`, which records the outcome from
   `GetWebVerificationResultIntl` and shows a fixed "return to the app" page. The app also refreshes `GET /customer/ekyc/:id`.
 - **Rule:** a loan request needs a PASSED check from the last 90 days (409 otherwise).

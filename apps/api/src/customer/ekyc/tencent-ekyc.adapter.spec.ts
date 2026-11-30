@@ -3,7 +3,7 @@ import { TencentEkycAdapter, TencentEkycError, tencentEkycConfig } from './tence
 import { tc3Headers } from './tc3';
 import { providerProblem } from '../customer.service';
 
-const cfg = { secretId: 'AKIDtest', secretKey: 'secret', region: 'ap-singapore' };
+const cfg = { secretId: 'AKIDtest', secretKey: 'secret', region: 'ap-singapore', idCardType: 'InternationalIDPassport' };
 const reply = (body: unknown, status = 200) => jest.fn().mockResolvedValue(new Response(JSON.stringify(body), { status }));
 
 describe('tc3Headers', () => {
@@ -22,7 +22,8 @@ describe('tencentEkycConfig', () => {
   it('is null without both credentials and defaults the region', () => {
     expect(tencentEkycConfig({})).toBeNull();
     expect(tencentEkycConfig({ TENCENT_SECRET_ID: 'x' })).toBeNull();
-    expect(tencentEkycConfig({ TENCENT_SECRET_ID: 'x', TENCENT_SECRET_KEY: 'y' })).toMatchObject({ region: 'ap-singapore' });
+    expect(tencentEkycConfig({ TENCENT_SECRET_ID: 'x', TENCENT_SECRET_KEY: 'y' })).toMatchObject({ region: 'ap-singapore', idCardType: 'InternationalIDPassport' });
+    expect(tencentEkycConfig({ TENCENT_SECRET_ID: 'x', TENCENT_SECRET_KEY: 'y', TENCENT_EKYC_ID_CARD_TYPE: 'PhilippinesUMID' })?.idCardType).toBe('PhilippinesUMID');
   });
 });
 
@@ -33,7 +34,7 @@ describe('TencentEkycAdapter', () => {
     expect(s).toEqual({ bizToken: 'tok', verificationUrl: 'https://sg.faceid.qq.com/x', source: 'TENCENT_EKYC' });
     const [url, init] = http.mock.calls[0];
     expect(url).toBe('https://faceid.intl.tencentcloudapi.com/');
-    expect(JSON.parse(init.body)).toEqual({ RedirectURL: 'https://api/x', Extra: 'acct', Config: { CheckMode: 1 }, RuleId: '7' });
+    expect(JSON.parse(init.body)).toEqual({ RedirectURL: 'https://api/x', Extra: 'acct', Config: { CheckMode: 1, IDCardType: 'InternationalIDPassport' }, RuleId: '7' });
     expect(init.headers['X-TC-Action']).toBe('ApplyWebVerificationBizTokenIntl');
   });
 

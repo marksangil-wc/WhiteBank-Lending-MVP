@@ -8,7 +8,10 @@ const HOST = 'faceid.intl.tencentcloudapi.com';
 const VERSION = '2018-03-01';
 const TIMEOUT_MS = 15_000;
 
-export interface TencentEkycConfig { secretId: string; secretKey: string; region: string; ruleId?: string; idCardType?: string }
+/** ID document Tencent asks the borrower to scan when none is configured (accepted for any nationality). */
+export const DEFAULT_ID_CARD_TYPE = 'InternationalIDPassport';
+
+export interface TencentEkycConfig { secretId: string; secretKey: string; region: string; ruleId?: string; idCardType: string }
 
 /** Reads the Tencent eKYC settings from the environment; null when the credentials aren't set. */
 export function tencentEkycConfig(env: NodeJS.ProcessEnv = process.env): TencentEkycConfig | null {
@@ -17,7 +20,7 @@ export function tencentEkycConfig(env: NodeJS.ProcessEnv = process.env): Tencent
   if (!secretId || !secretKey) return null;
   return {
     secretId, secretKey, region: env.TENCENT_EKYC_REGION?.trim() || 'ap-singapore',
-    ruleId: env.TENCENT_EKYC_RULE_ID?.trim() || undefined, idCardType: env.TENCENT_EKYC_ID_CARD_TYPE?.trim() || undefined,
+    ruleId: env.TENCENT_EKYC_RULE_ID?.trim() || undefined, idCardType: env.TENCENT_EKYC_ID_CARD_TYPE?.trim() || DEFAULT_ID_CARD_TYPE,
   };
 }
 
@@ -42,8 +45,8 @@ export class TencentEkycAdapter implements IdentityVerificationPort {
   async start(req: IdentityVerificationStart): Promise<IdentityVerificationSession> {
     const body: Record<string, unknown> = {
       RedirectURL: req.redirectUrl, Extra: req.extra,
-      // 1 = document OCR + liveness + face comparison against the document photo.
-      Config: { CheckMode: 1, ...(this.cfg.idCardType ? { IDCardType: this.cfg.idCardType } : {}) },
+      // 1 = document OCR + liveness + face comparison against the document photo; Tencent requires the document type.
+      Config: { CheckMode: 1, IDCardType: this.cfg.idCardType },
       ...(this.cfg.ruleId ? { RuleId: this.cfg.ruleId } : {}),
     };
     const r = await this.call<ApplyResponse>('ApplyWebVerificationBizTokenIntl', body);

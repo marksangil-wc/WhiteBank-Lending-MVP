@@ -5,7 +5,8 @@ import '../api.dart';
 import '../main.dart';
 import '../theme.dart';
 import 'common.dart';
-import 'home.dart';
+import 'sign_in.dart';
+import 'success.dart';
 
 const demoProfiles = ['prime', 'thin-file', 'high-dti', 'income-mismatch', 'sanctions-hit'];
 
@@ -68,7 +69,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
       );
       if (!mounted) return;
       Navigator.of(context).pushAndRemoveUntil(
-          MaterialPageRoute(builder: (_) => const HomeScreen()), (_) => false);
+          MaterialPageRoute(
+              builder: (_) => const SuccessScreen(
+                  message: 'You have successfully created your account')),
+          (_) => false);
     } catch (e) {
       setState(() => _error = errorText(e));
     } finally {
@@ -78,17 +82,21 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
   @override
   Widget build(BuildContext context) {
-    const gap = SizedBox(height: 12);
+    const gap = SizedBox(height: 16);
     return Scaffold(
-      appBar: AppBar(title: const Text('Register')),
-      body: Column(children: [
+      appBar: wbAppBar(context, 'Register'),
+      body: WavePage(
+        child: Column(children: [
         const WakingBanner(),
         Expanded(
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(20),
             child: Form(
               key: _form,
-              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              child: AuthCard(
+                title: 'Create your account',
+                subtitle: 'Tell us about you to request a loan',
+                children: [
                 TextFormField(
                   controller: _name,
                   textCapitalization: TextCapitalization.words,
@@ -165,7 +173,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   },
                 ),
                 gap,
-                Card(
+                Container(
+                  decoration: BoxDecoration(
+                      color: Brand.lavender, borderRadius: BorderRadius.circular(8)),
                   child: ExpansionTile(
                     title: const Text('Demo options'),
                     shape: const Border(),
@@ -190,7 +200,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                               const Text(
                                   'Simulated credit bureau profile — demo only',
                                   style: TextStyle(
-                                      fontSize: 12, color: Colors.black54)),
+                                      fontSize: 12, color: Brand.base80)),
                             ]),
                       ),
                     ],
@@ -198,20 +208,13 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 ),
                 if (_error != null) ...[gap, ErrorBox(_error!)],
                 const SizedBox(height: 20),
-                FilledButton(
-                  onPressed: _busy ? null : _submit,
-                  child: _busy
-                      ? const SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2))
-                      : const Text('Create account'),
-                ),
+                PrimaryPill(label: 'Create account', busy: _busy, onPressed: _submit),
               ]),
             ),
           ),
         ),
       ]),
+      ),
     );
   }
 }

@@ -6,6 +6,53 @@ import 'common.dart';
 import 'home.dart';
 import 'register.dart';
 
+/// White card on the wave page used by Login and Register.
+class AuthCard extends StatelessWidget {
+  const AuthCard({super.key, required this.title, required this.subtitle, required this.children});
+  final String title, subtitle;
+  final List<Widget> children;
+  @override
+  Widget build(BuildContext context) => Card(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            const Align(alignment: Alignment.centerLeft, child: Logomark(width: 48)),
+            const SizedBox(height: 16),
+            Semantics(
+              header: true,
+              child: Text(title,
+                  style: const TextStyle(
+                      fontSize: 22, fontWeight: FontWeight.w600, color: Brand.base100)),
+            ),
+            const SizedBox(height: 8),
+            Text(subtitle, style: const TextStyle(fontSize: 14, color: Brand.base100)),
+            const SizedBox(height: 16),
+            ...children,
+          ]),
+        ),
+      );
+}
+
+/// Lavender "Don't have an account yet? Register" style pill at the bottom.
+class BottomLinkPill extends StatelessWidget {
+  const BottomLinkPill({super.key, required this.lead, required this.action, this.onPressed});
+  final String lead, action;
+  final VoidCallback? onPressed;
+  @override
+  Widget build(BuildContext context) => TextButton(
+        style: TextButton.styleFrom(
+          backgroundColor: Brand.lavender,
+          foregroundColor: Brand.inkDark,
+          minimumSize: const Size(48, 48),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        ),
+        onPressed: onPressed,
+        child: Text('$lead $action', textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 15)),
+      );
+}
+
 class SignInScreen extends StatefulWidget {
   const SignInScreen({super.key});
   @override
@@ -17,6 +64,7 @@ class _SignInScreenState extends State<SignInScreen> {
   final _email = TextEditingController();
   final _password = TextEditingController();
   bool _busy = false;
+  bool _hide = true;
   String? _error;
 
   Future<void> _submit() async {
@@ -28,8 +76,8 @@ class _SignInScreenState extends State<SignInScreen> {
     try {
       await api.signIn(_email.text.trim(), _password.text);
       if (!mounted) return;
-      Navigator.of(context).pushReplacement(
-          MaterialPageRoute(builder: (_) => const HomeScreen()));
+      Navigator.of(context).pushAndRemoveUntil(
+          MaterialPageRoute(builder: (_) => const HomeScreen()), (_) => false);
     } catch (e) {
       setState(() => _error = errorText(e));
     } finally {
@@ -39,74 +87,80 @@ class _SignInScreenState extends State<SignInScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('WhiteBank Loans')),
-        body: Column(children: [
-          const WakingBanner(),
-          Expanded(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(20),
-              child: Form(
-                key: _form,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text('Sign in',
-                        style: Theme.of(context).textTheme.headlineSmall),
-                    const SizedBox(height: 4),
-                    const Text('Track your WhiteBank personal loan requests.'),
-                    const SizedBox(height: 20),
-                    TextFormField(
-                      controller: _email,
-                      keyboardType: TextInputType.emailAddress,
-                      autofillHints: const [AutofillHints.email],
-                      decoration: InputDecoration(label: requiredLabel('Email')),
-                      validator: (v) => (v == null || !v.contains('@'))
-                          ? 'Enter your email address'
-                          : null,
-                    ),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      controller: _password,
-                      obscureText: true,
-                      autofillHints: const [AutofillHints.password],
-                      decoration:
-                          InputDecoration(label: requiredLabel('Password')),
-                      validator: (v) =>
-                          (v == null || v.isEmpty) ? 'Enter your password' : null,
-                      onFieldSubmitted: (_) => _submit(),
-                    ),
-                    if (_error != null) ...[
-                      const SizedBox(height: 12),
-                      ErrorBox(_error!),
+        appBar: wbAppBar(context, 'Login',
+            showLeading: Navigator.of(context).canPop()),
+        body: WavePage(
+          child: Column(children: [
+            const WakingBanner(),
+            Expanded(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(20),
+                child: Form(
+                  key: _form,
+                  child: AuthCard(
+                    title: 'Welcome Back!',
+                    subtitle: 'Log in to your account',
+                    children: [
+                      TextFormField(
+                        controller: _email,
+                        keyboardType: TextInputType.emailAddress,
+                        autofillHints: const [AutofillHints.email],
+                        decoration: InputDecoration(label: requiredLabel('Email')),
+                        validator: (v) => (v == null || !v.contains('@'))
+                            ? 'Enter your email address'
+                            : null,
+                      ),
+                      const SizedBox(height: 16),
+                      TextFormField(
+                        controller: _password,
+                        obscureText: _hide,
+                        autofillHints: const [AutofillHints.password],
+                        decoration: InputDecoration(
+                          label: requiredLabel('Password'),
+                          suffixIcon: IconButton(
+                            tooltip: _hide ? 'Show password' : 'Hide password',
+                            icon: Icon(_hide
+                                ? Icons.visibility_off_outlined
+                                : Icons.visibility_outlined),
+                            onPressed: () => setState(() => _hide = !_hide),
+                          ),
+                        ),
+                        validator: (v) =>
+                            (v == null || v.isEmpty) ? 'Enter your password' : null,
+                        onFieldSubmitted: (_) => _submit(),
+                      ),
+                      if (_error != null) ...[
+                        const SizedBox(height: 12),
+                        ErrorBox(_error!),
+                      ],
+                      const SizedBox(height: 24),
+                      PrimaryPill(label: 'Continue', busy: _busy, onPressed: _submit),
                     ],
-                    const SizedBox(height: 20),
-                    FilledButton(
-                      onPressed: _busy ? null : _submit,
-                      child: _busy
-                          ? const SizedBox(
-                              width: 20,
-                              height: 20,
-                              child: CircularProgressIndicator(strokeWidth: 2))
-                          : const Text('Sign in'),
-                    ),
-                    const SizedBox(height: 8),
-                    TextButton(
-                      style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
-                      onPressed: _busy
-                          ? null
-                          : () => Navigator.of(context).push(MaterialPageRoute(
-                              builder: (_) => const RegisterScreen())),
-                      child: const Text("New to WhiteBank? Register"),
-                    ),
-                    const SizedBox(height: 24),
-                    const Text('Demo · simulated services',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(fontSize: 12, color: Colors.black54)),
-                  ],
+                  ),
                 ),
               ),
             ),
-          ),
-        ]),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+              child: SafeArea(
+                top: false,
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  BottomLinkPill(
+                    lead: "Don't have an account yet?",
+                    action: 'Register',
+                    onPressed: _busy
+                        ? null
+                        : () => Navigator.of(context).push(MaterialPageRoute(
+                            builder: (_) => const RegisterScreen())),
+                  ),
+                  const SizedBox(height: 8),
+                  const Text('Demo · simulated services',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 12, color: Brand.base80)),
+                ]),
+              ),
+            ),
+          ]),
+        ),
       );
 }

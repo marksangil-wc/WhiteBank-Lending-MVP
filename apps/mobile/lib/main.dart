@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'api.dart';
 import 'screens/home.dart';
+import 'screens/landing.dart';
 import 'screens/sign_in.dart';
 import 'theme.dart';
 
@@ -29,6 +30,6 @@ class WhiteBankApp extends StatelessWidget {
         debugShowCheckedModeBanner: false,
         navigatorKey: navigatorKey,
         theme: buildTheme(),
-        home: api.signedIn ? const HomeScreen() : const SignInScreen(),
+        home: api.signedIn ? const HomeScreen() : const LandingScreen(),
       );
 }

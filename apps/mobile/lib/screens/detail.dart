@@ -1,12 +1,14 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../api.dart';
 import '../main.dart';
 import '../theme.dart';
 import 'common.dart';
 
+/// "Loan Details": follows one request; refreshes every 20 s and on pull.
 class DetailScreen extends StatefulWidget {
   const DetailScreen({super.key, required this.id});
   final String id;
@@ -37,8 +39,8 @@ class _DetailScreenState extends State<DetailScreen> {
       final d = await api.application(widget.id);
       if (mounted) {
         setState(() {
-        _d = d;
-        _error = null;
+          _d = d;
+          _error = null;
         });
       }
     } on UnauthorizedException {
@@ -52,7 +54,7 @@ class _DetailScreenState extends State<DetailScreen> {
   Widget build(BuildContext context) {
     final d = _d;
     return Scaffold(
-      appBar: AppBar(title: Text(d?.summary.reference ?? 'Loan request')),
+      appBar: wbAppBar(context, 'Loan Details'),
       body: Column(children: [
         const WakingBanner(),
         Expanded(
@@ -61,11 +63,13 @@ class _DetailScreenState extends State<DetailScreen> {
               : RefreshIndicator(
                   onRefresh: _load,
                   child: ListView(
-                    padding: const EdgeInsets.all(16),
+                    padding: EdgeInsets.zero,
                     physics: const AlwaysScrollableScrollPhysics(),
                     children: [
-                      if (_error != null) ...[ErrorBox(_error!), const SizedBox(height: 12)],
-                      if (d != null) ..._content(d),
+                      if (_error != null)
+                        Padding(
+                            padding: const EdgeInsets.all(16), child: ErrorBox(_error!)),
+                      if (d != null) LoanDetailsBody(d),
                     ],
                   ),
                 ),
@@ -73,144 +77,145 @@ class _DetailScreenState extends State<DetailScreen> {
       ]),
     );
   }
-
-  List<Widget> _content(ApplicationDetail d) {
-    final s = d.summary;
-    const gap = SizedBox(height: 12);
-    return [
-      _Section(children: [
-        Row(children: [
-          Expanded(
-              child: Text(s.reference,
-                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16))),
-          StageChip(stage: s.stage, label: s.stageLabel),
-        ]),
-        const SizedBox(height: 6),
-        Text(s.productName),
-        const SizedBox(height: 4),
-        Text('${formatCentavos(s.amountCentavos)} · ${s.tenorMonths} months',
-            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
-        if (d.stageDescription.isNotEmpty) ...[
-          const SizedBox(height: 8),
-          Text(d.stageDescription),
-        ],
-      ]),
-      if (d.disbursement != null) ...[gap, _disbursed(d.disbursement!)],
-      if (d.steps.isNotEmpty) ...[
-        gap,
-        _Section(title: 'Progress', children: [
-          for (var i = 0; i < d.steps.length; i++)
-            _StepRow(step: d.steps[i], last: i == d.steps.length - 1),
-        ]),
-      ],
-      if (d.offer != null) ...[
-        gap,
-        _Section(title: 'Offer', children: [
-          _kv('Monthly instalment', formatCentavos(d.offer!.instalmentCentavos)),
-          _kv('Total repayable', formatCentavos(d.offer!.totalRepayableCentavos)),
-          _kv('Principal', formatCentavos(d.offer!.principalCentavos)),
-          _kv('Tenor', '${d.offer!.tenorMonths} months'),
-          _kv('Nominal rate', '${formatBps(d.offer!.annualRateBps)} a year'),
-          _kv('Effective rate', '${formatBps(d.offer!.effectiveAnnualRateBps)} a year'),
-          _kv('Signed',
-              d.offer!.signedAt == null ? 'Not yet signed' : formatDate(d.offer!.signedAt!)),
-        ]),
-      ],
-      if (d.loanAccount != null) ...[
-        gap,
-        _Section(title: 'Loan account', children: [
-          _kv('Account number', d.loanAccount!.accountNumber),
-          if (d.loanAccount!.bookedAt != null)
-            _kv('Opened', formatDate(d.loanAccount!.bookedAt!)),
-        ]),
-      ],
-      if (d.timeline.isNotEmpty) ...[
-        gap,
-        _Section(title: 'Timeline', children: [
-          for (final t in d.timeline)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 6),
-              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Padding(
-                  padding: const EdgeInsets.only(top: 6, right: 10),
-                  child: Icon(Icons.circle, size: 8, color: stageColor(t.stage)),
-                ),
-                Expanded(
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(t.label, style: const TextStyle(fontWeight: FontWeight.w600)),
-                  Text(formatDateTime(t.at),
-                      style: const TextStyle(fontSize: 12, color: Colors.black54)),
-                ])),
-              ]),
-            ),
-        ]),
-      ],
-      const SizedBox(height: 24),
-    ];
-  }
-
-  Widget _disbursed(Disbursement x) => Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: Brand.green.withValues(alpha: 0.08),
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: Brand.green, width: 1.5),
-        ),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Row(children: [
-            Icon(Icons.check_circle, color: Brand.green),
-            SizedBox(width: 8),
-            Text('Disbursed',
-                style: TextStyle(
-                    color: Brand.green, fontWeight: FontWeight.w700, fontSize: 16)),
-          ]),
-          const SizedBox(height: 8),
-          Text(formatCentavos(x.amountCentavos),
-              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
-          const SizedBox(height: 8),
-          _kv('Reference', x.reference),
-          _kv('Sent to', x.destination),
-          if (x.disbursedAt != null) _kv('Date', formatDateTime(x.disbursedAt!)),
-        ]),
-      );
 }
 
-Widget _kv(String k, String v) => Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Expanded(child: Text(k, style: const TextStyle(color: Colors.black54))),
-        const SizedBox(width: 12),
-        Flexible(
-            child: Text(v,
-                textAlign: TextAlign.right,
-                style: const TextStyle(fontWeight: FontWeight.w600))),
-      ]),
-    );
+/// The content of the Loan Details screen for one request.
+class LoanDetailsBody extends StatelessWidget {
+  const LoanDetailsBody(this.d, {super.key});
+  final ApplicationDetail d;
 
-class _Section extends StatelessWidget {
-  const _Section({this.title, required this.children});
-  final String? title;
-  final List<Widget> children;
   @override
-  Widget build(BuildContext context) => Card(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            if (title != null) ...[
-              Semantics(
-                header: true,
-                child: Text(title!,
-                    style: const TextStyle(
-                        fontWeight: FontWeight.w700,
-                        fontSize: 16,
-                        color: Brand.inkDark)),
-              ),
-              const SizedBox(height: 8),
-            ],
-            ...children,
-          ]),
+  Widget build(BuildContext context) {
+    final s = d.summary;
+    final offer = d.offer;
+    final account = d.loanAccount;
+    const gap = SizedBox(height: 12);
+    final timeline = [...d.timeline]..sort((a, b) => b.at.compareTo(a.at));
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Container(
+        color: Brand.topBar,
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+        child: Column(children: [
+          const Text('Loan Amount',
+              style: TextStyle(color: Color(0xFFB5B5B5), fontSize: 15)),
+          const SizedBox(height: 4),
+          Text(formatCentavos(s.amountCentavos),
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                  color: Colors.white, fontSize: 32, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 10),
+          StageChip(stage: s.stage, label: s.stageLabel, onDark: true),
+          if (d.stageDescription.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Text(d.stageDescription,
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: Color(0xFFD6D6D6), fontSize: 14)),
+          ],
+        ]),
+      ),
+      Container(
+        decoration: const BoxDecoration(
+          image: DecorationImage(image: AssetImage('assets/bg.png'), fit: BoxFit.cover),
+          color: Brand.page,
         ),
-      );
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          WbCard(title: 'Loan Details', children: [
+            KvRow('Reference', s.reference),
+            KvRow('Product', s.productName),
+            KvRow('Duration', '${s.tenorMonths} months',
+                divider: offer != null || account != null),
+            if (offer != null) ...[
+              KvRow('Interest Rate', '${formatBps(offer.annualRateBps)} P.A.'),
+              KvRow('Monthly Payment', formatCentavos(offer.instalmentCentavos)),
+              KvRow('Total Repayable', formatCentavos(offer.totalRepayableCentavos)),
+              KvRow('Effective rate', '${formatBps(offer.effectiveAnnualRateBps)} P.A.',
+                  divider: account != null),
+            ],
+            if (account != null)
+              KvRow(
+                'Account Number',
+                account.accountNumber,
+                divider: false,
+                trailing: IconButton(
+                  tooltip: 'Copy account number',
+                  icon: const Icon(Icons.copy, size: 20, color: Brand.inkDark),
+                  onPressed: () async {
+                    await Clipboard.setData(ClipboardData(text: account.accountNumber));
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context)
+                          .showSnackBar(const SnackBar(content: Text('Copied')));
+                    }
+                  },
+                ),
+              ),
+          ]),
+          if (d.disbursement != null) ...[gap, DisbursementCard(d.disbursement!)],
+          if (d.steps.isNotEmpty) ...[
+            gap,
+            WbCard(title: 'Progress', children: [
+              for (var i = 0; i < d.steps.length; i++)
+                _StepRow(step: d.steps[i], last: i == d.steps.length - 1),
+            ]),
+          ],
+          if (timeline.isNotEmpty) ...[
+            gap,
+            WbCard(title: 'Latest Activity', children: [
+              for (var i = 0; i < timeline.length; i++)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Padding(
+                      padding: const EdgeInsets.only(top: 5, right: 10),
+                      child: Icon(Icons.circle, size: 8, color: stageColor(timeline[i].stage)),
+                    ),
+                    Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(timeline[i].label,
+                            style: const TextStyle(
+                                fontWeight: FontWeight.w600,
+                                fontSize: 15,
+                                color: Brand.inkDark)),
+                        const SizedBox(height: 2),
+                        Text(formatDateTime(timeline[i].at),
+                            style: const TextStyle(fontSize: 13, color: Brand.base80)),
+                      ]),
+                    ),
+                  ]),
+                ),
+            ]),
+          ],
+        ]),
+      ),
+    ]);
+  }
+}
+
+/// Receipt-style card shown once the loan has been disbursed.
+class DisbursementCard extends StatelessWidget {
+  const DisbursementCard(this.x, {super.key});
+  final Disbursement x;
+  @override
+  Widget build(BuildContext context) => WbCard(children: [
+        Row(children: [
+          const Icon(Icons.check_circle, color: Brand.green, size: 28),
+          const SizedBox(width: 8),
+          Semantics(
+            header: true,
+            child: const Text('Disbursed',
+                style: TextStyle(
+                    color: Brand.green, fontWeight: FontWeight.w700, fontSize: 17)),
+          ),
+        ]),
+        const SizedBox(height: 8),
+        Text(formatCentavos(x.amountCentavos),
+            style: const TextStyle(
+                fontSize: 24, fontWeight: FontWeight.w700, color: Brand.inkDark)),
+        KvRow('Reference', x.reference),
+        KvRow('Sent to', x.destination, divider: x.disbursedAt != null),
+        if (x.disbursedAt != null)
+          KvRow('Date', formatDateTime(x.disbursedAt!), divider: false),
+      ]);
 }
 
 class _StepRow extends StatelessWidget {
@@ -222,7 +227,7 @@ class _StepRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final (IconData icon, Color color, String state) = switch (step.state) {
       'done' => (Icons.check_circle, Brand.green, 'done'),
-      'current' => (Icons.radio_button_checked, Brand.gold, 'current step'),
+      'current' => (Icons.radio_button_checked, Brand.ink, 'current step'),
       'stopped' => (Icons.cancel, Brand.red, 'stopped'),
       _ => (Icons.radio_button_unchecked, Colors.black26, 'not started'),
     };
@@ -250,8 +255,7 @@ class _StepRow extends StatelessWidget {
                     : EdgeInsets.zero,
                 decoration: current
                     ? BoxDecoration(
-                        color: Brand.gold.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(6))
+                        color: Brand.lavender, borderRadius: BorderRadius.circular(6))
                     : null,
                 child: Text(step.label,
                     style: TextStyle(

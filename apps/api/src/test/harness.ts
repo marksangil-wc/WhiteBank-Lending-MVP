@@ -6,7 +6,7 @@ import { Client } from 'pg';
 import { DataSource } from 'typeorm';
 import { AppModule } from '../app.module';
 import { configureApp } from '../bootstrap';
-import { seed } from '../db/seed';
+import { DEMO_PASSWORD, seed } from '../db/seed';
 import { Applicant, LoanProduct } from '../entities';
 import { SimulationControl } from '../simulators/simulation-control.service';
 
@@ -44,7 +44,7 @@ export async function bootHarness(): Promise<Harness> {
   return {
     app, ds, sim,
     async token(email) {
-      const r = await request(app.getHttpServer()).post('/auth/demo-sign-in').send({ email }).expect(201);
+      const r = await request(app.getHttpServer()).post('/auth/sign-in').send({ email, password: DEMO_PASSWORD }).expect(201);
       return r.body.token;
     },
     applicant: (name) => ds.getRepository(Applicant).findOneByOrFail({ fullName: name }),

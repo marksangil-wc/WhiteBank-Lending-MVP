@@ -2,9 +2,15 @@
 
 A personal loan, from application to booking: automated decision, referral review, approval within authority, and booking into a **simulated** core.
 
-> Bureau, KYC/AML, core banking and disbursement are **simulated** inside this repo (`apps/api/src/simulators`), each behind a port in `packages/contracts`. No real provider is called. All data is synthetic.
+> **Challenge scope:** web only. The staff web app is the submitted MVP; the customer mobile app (`apps/mobile`) and its `/customer/*` API, wallet and eKYC remain in the repository but are **deferred** and not part of the evaluated slice.
+>
+> **Dev environment:** [Render](https://render.com) (Singapore region), deployed from GitHub `main` with managed Postgres — API https://whitebank-lending-mvp.onrender.com, web https://whitebank-web.onrender.com.
 
-## Deploy (Render)
+> Bureau, KYC/AML, eKYC, core banking and disbursement are **simulated** inside this repo (`apps/api/src/simulators`), each behind a port in `packages/contracts`. No real provider is called. All data is synthetic.
+
+## Deploy (Render — the challenge dev environment)
+The challenge dev environment is Render, Singapore region: API https://whitebank-lending-mvp.onrender.com, web https://whitebank-web.onrender.com, managed Postgres, auto-deployed from GitHub `main`.
+
 Three resources in the **same region** (e.g. Singapore) so the API reaches the database over Render's private network.
 
 1. **Postgres** – any plan. Copy its **Internal Database URL**.
@@ -13,25 +19,26 @@ Three resources in the **same region** (e.g. Singapore) so the API reaches the d
    - Start: `cd apps/api && pnpm start:prod` (runs migrations, the idempotent seed, then the API)
    - Health check path: `/health`
    - Env: `DATABASE_URL` (internal URL), `JWT_SECRET` (generate, 32+ chars), `DEMO_MODE=true`, `NODE_ENV=production`,
-     `TRUST_PROXY=1`, `WEB_ORIGIN=https://<web-service>.onrender.com`, `NODE_VERSION=22`
-   - Optional, customer-app eKYC: `EKYC_PROVIDER=tencent` plus `TENCENT_SECRET_ID`, `TENCENT_SECRET_KEY`, `TENCENT_EKYC_REGION`
-     (e.g. `ap-singapore`) and `PUBLIC_API_URL=https://<api-service>.onrender.com`. Otherwise the app uses a simulated eKYC.
+     `TRUST_PROXY=1`, `WEB_ORIGIN=https://<web-service>.onrender.com` (comma-separated to also allow the deferred customer app in a browser), `NODE_VERSION=22`
+   - eKYC is **simulated**: `EKYC_PROVIDER` defaults to `simulated` and no Tencent keys are set on the deployed environment
+     (every external service is simulated). A Tencent Cloud eKYC adapter exists for the deferred customer app but is switched off;
+     it was exercised against a Tencent sandbox during exploration, and the submitted build makes no real provider calls.
 3. **Web – Web Service** (Node, repo root):
    - Build: `corepack enable && pnpm install --frozen-lockfile --prod=false && pnpm --filter @whitebank/contracts build && pnpm --filter @whitebank/web build`
    - Start: `pnpm --filter @whitebank/web start`
    - Env: `NEXT_PUBLIC_API_URL=https://<api-service>.onrender.com` (baked in at build time: redeploy after changing it), `NODE_VERSION=22`
 
 `--prod=false` keeps dev dependencies (TypeScript, Nest CLI types) when `NODE_ENV=production` is set. Free instances
-sleep when idle: open both URLs a minute before a demo. Demo mode makes sign-in passwordless — synthetic data only.
+sleep when idle: open both URLs a minute before a demo. Synthetic data only.
 
 ## Docs
 - [Product and technical design notes](docs/design-notes.md): scope, journey, diagrams, security boundaries, decisions, limitations
 - [AI-assisted development evidence](docs/ai-evidence.md)
 - Flow details: [F4 intake](docs/tracks/f4-intake.md), [F5 home loan and committee](docs/tracks/f5-home-loan.md), [F7 collections](docs/tracks/f7-collections.md)
-- [Customer mobile app](docs/tracks/customer-app.md) (add-on, not in the PRD) and its [Flutter project](apps/mobile/README.md)
+- **Deferred, not part of the submitted MVP:** [Customer mobile app](docs/tracks/customer-app.md) (add-on, not in the PRD; the challenge is web only) and its [Flutter project](apps/mobile/README.md)
 
 ## Stack
-NestJS 11 + TypeORM + PostgreSQL (`apps/api`), Next.js 16 + React 19 + Tailwind 4 (`apps/web`), Flutter customer app (`apps/mobile`), pnpm + Turborepo.
+NestJS 11 + TypeORM + PostgreSQL (`apps/api`), Next.js 16 + React 19 + Tailwind 4 (`apps/web`), pnpm + Turborepo. (A Flutter customer app in `apps/mobile` is deferred, outside the submitted MVP.)
 
 ## Run locally
 ```bash
@@ -42,7 +49,11 @@ pnpm db:up          # Docker Postgres on :5433 …
 pnpm db:migrate && pnpm db:seed
 pnpm dev            # api :4000 (Swagger at /docs), web :3000
 ```
-Open http://localhost:3000, pick a seeded user (demo sign-in, no passwords). Switch roles any time from the role chip in the top bar.
+Open http://localhost:3000 and log in with a seeded staff email and the demo password `pass123`
+(for example `officer@whitebank.test`, `approver@whitebank.test`, `ops@whitebank.test`, `ops2@whitebank.test`).
+*Create an account* is a demo-only sign-up (pick a role; new approvers have no authority). *Log in as superadmin*
+(`superadmin` / `pass123`, demo only) skips individual logins and opens a picker of every seeded user; only that
+session can switch users from the role chip in the top bar.
 
 Before recording a demo, reset to a clean seeded database (local databases only, refuses otherwise), then restart the API:
 ```bash
@@ -91,6 +102,7 @@ Integration tests boot the real Nest app over HTTP against a throwaway PostgreSQ
 ## API (Swagger at `/docs`)
 | Step | Endpoint | Role |
 |---|---|---|
+| Staff login | `POST /auth/sign-in`; demo only: `POST /auth/sign-up`, `/auth/superadmin/sign-in`, and with a superadmin session `GET /auth/demo-users`, `POST /auth/demo-sign-in` | Public (rate-limited) |
 | Create / submit | `POST /applications`, `POST /applications/:id/submit` | Loan or branch officer |
 | Recommend | `POST /applications/:id/recommend` | Loan officer |
 | Information request | `POST /applications/:id/information/request`, `/information/receive` | Loan officer |
@@ -108,18 +120,19 @@ Integration tests boot the real Nest app over HTTP against a throwaway PostgreSQ
 | Disburse | `POST /applications/:id/disburse` (Idempotency-Key) | Loan operations |
 | Case, history, checks | `GET /applications/:id`, `/loan-account`, `/reconciliation`, `/decisions/:id/reproduce` | Any role that can see the case |
 | Simulated failures | `PUT /simulation` `{ provider, mode }` | Loan operations (demo mode only) |
-| Customer app (add-on) | `POST /customer/register`, `/customer/sign-in`; `GET /customer/me`, `/customer/products`, `/customer/wallet`, `/customer/applications[/:id]`; `POST /customer/applications`; eKYC `POST /customer/ekyc`, `GET /customer/ekyc/latest`, `/customer/ekyc/:id`, `/customer/ekyc/complete` (provider redirect) | Borrower (customer token, own data only) |
-| Identity checks on a case | `GET /applications/:id/identity-checks` | Any role that can see the case |
+| Customer app (deferred, not in the submitted MVP) | `POST /customer/register`, `/customer/sign-in`; `GET /customer/me`, `/customer/products`, `/customer/wallet`, `/customer/applications[/:id]`; `POST /customer/applications`; eKYC `POST /customer/ekyc`, `GET /customer/ekyc/latest`, `/customer/ekyc/:id`, `/customer/ekyc/complete` (provider redirect) | Borrower (customer token, own data only) |
+| Identity checks on a case (deferred customer channel; simulated eKYC) | `GET /applications/:id/identity-checks` | Any role that can see the case |
 
 ## Security settings
 - `JWT_SECRET` is required (32+ random characters); there is no fallback. Tokens carry only the user id; the role
   is re-read from the database on every request.
-- `DEMO_MODE=true` enables passwordless demo sign-in and the provider failure switches. Set `DEMO_MODE=false`
+- Staff log in with email and password (salted scrypt hashes; seeded demo users use `pass123`). `DEMO_MODE=true` also enables
+  sign-up, the superadmin role picker and the provider failure switches. Set `DEMO_MODE=false`
   anywhere that isn't a demo; both then return 404. Treat a demo-mode deployment as public: synthetic data only.
-- Helmet security headers, a per-client rate limit (`THROTTLE_LIMIT`, default 300/min; demo sign-in 20/min), and
-  Swagger only when `NODE_ENV` is not `production`. Intake uploads are limited separately (`INTAKE_UPLOAD_LIMIT`, default 10/min), and so are customer-app sign-up and sign-in
+- Helmet security headers, a per-client rate limit (`THROTTLE_LIMIT`, default 300/min; staff sign-in, sign-up and superadmin 20/min via `STAFF_AUTH_LIMIT`), and
+  Swagger only when `NODE_ENV` is not `production`. Intake uploads are limited separately (`INTAKE_UPLOAD_LIMIT`, default 10/min), and so are the deferred customer app's sign-up and sign-in
   (`CUSTOMER_AUTH_LIMIT`, default 10/min).
-- Customer-app passwords are stored as salted scrypt hashes. Customer and staff tokens are different kinds: a customer
+- Deferred customer app (not in the submitted MVP): passwords are stored as salted scrypt hashes. Customer and staff tokens are different kinds: a customer
   token is refused on every staff route and a staff token on every customer route.
 - Docker Postgres listens on `127.0.0.1` only; set `POSTGRES_PASSWORD` to change the default.
 

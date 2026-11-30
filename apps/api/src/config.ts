@@ -37,3 +37,15 @@ export function customerAuthLimit(env: NodeJS.ProcessEnv = process.env): number 
   const n = Number(env.CUSTOMER_AUTH_LIMIT ?? 10);
   return Number.isInteger(n) && n > 0 ? n : 10;
 }
+
+/** Browser origins allowed to call the API (WEB_ORIGIN, comma-separated): the staff web app, and the customer app when run in a browser. */
+export function webOrigins(env: NodeJS.ProcessEnv = process.env): string[] {
+  const list = (env.WEB_ORIGIN ?? 'http://localhost:3000').split(',').map((o) => o.trim()).filter(Boolean);
+  return list.length ? list : ['http://localhost:3000'];
+}
+
+/** Staff sign-in, sign-up and superadmin sign-in attempts per client per minute (default 20), to slow password guessing. */
+export function staffAuthLimit(env: NodeJS.ProcessEnv = process.env): number {
+  const n = Number(env.STAFF_AUTH_LIMIT ?? 20);
+  return Number.isInteger(n) && n > 0 ? n : 20;
+}

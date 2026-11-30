@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { BrandMark, Ico } from '@/components/icons';
-import { demoSignIn, listDemoUsers, type DemoUser } from '@/lib/demo-auth';
+import { demoSignIn, hasSuperAdmin, listDemoUsers, type DemoUser } from '@/lib/demo-auth';
 import { activeLink, navGroupsFor } from '@/lib/nav';
 import { getUser, ROLE_LABEL, signOut, type Role, type SessionUser } from '@/lib/session';
 
@@ -39,6 +39,8 @@ export function Shell({ children }: { children: ReactNode }) {
   if (!user) return null;
 
   const groups = navGroupsFor(user.role);
+  // Only the demo superadmin may switch users; everyone else signs out and logs in again.
+  const canSwitch = hasSuperAdmin();
   const current = activeLink(groups.flatMap((g) => g.items), path);
   const readOnly = READ_ONLY[user.role];
 
@@ -84,10 +86,16 @@ export function Shell({ children }: { children: ReactNode }) {
           <div className="topr">
             <span className="envsim" title="Bureau, KYC/AML, core banking and disbursement are simulated">DEMO · SIMULATED</span>
             <div style={{ position: 'relative' }} ref={popRef}>
-              <button className="role" onClick={() => setRoleOpen(!roleOpen)} aria-label={`Switch demo user (signed in as ${user.name}, ${ROLE_LABEL[user.role]})`} aria-haspopup="menu" aria-expanded={roleOpen}>
-                <span className="avd" aria-hidden>{initials(user.name)}</span><span className="rt">{ROLE_LABEL[user.role]}</span><Ico name="chev" />
-              </button>
-              {roleOpen && (
+              {canSwitch ? (
+                <button className="role" onClick={() => setRoleOpen(!roleOpen)} aria-label={`Switch demo user (signed in as ${user.name}, ${ROLE_LABEL[user.role]})`} aria-haspopup="menu" aria-expanded={roleOpen}>
+                  <span className="avd" aria-hidden>{initials(user.name)}</span><span className="rt">{ROLE_LABEL[user.role]}</span><Ico name="chev" />
+                </button>
+              ) : (
+                <span className="role" aria-label={`Signed in as ${user.name}, ${ROLE_LABEL[user.role]}`} style={{ cursor: 'default' }}>
+                  <span className="avd" aria-hidden>{initials(user.name)}</span><span className="rt">{ROLE_LABEL[user.role]}</span>
+                </span>
+              )}
+              {canSwitch && roleOpen && (
                 <div className="pop" role="menu" style={{ right: 0, top: 'calc(100% + 8px)', maxHeight: '70vh', overflow: 'auto' }}>
                   <h4>View the demo as</h4>
                   {switchError && <p className="err" role="alert" style={{ padding: '0 8px', color: 'var(--red-700)', fontSize: 12 }}>{switchError}</p>}

@@ -1,4 +1,6 @@
-# Customer mobile app (add-on, not in the PRD)
+# Customer mobile app (deferred add-on, not in the PRD)
+
+> **Deferred — not part of the submitted MVP.** The challenge is web only; this was an exploration kept in the repository. It is not used in the demo video.
 
 A small Flutter app (`apps/mobile`) for borrowers. It only **requests** loans and **shows progress**; every
 decision and action stays with staff in the web app.
@@ -29,6 +31,8 @@ decision and action stays with staff in the web app.
 | WITHDRAWN | Withdrawn |
 
 ## Identity verification (eKYC)
+
+> Identity verification is **simulated** in the submitted build: `EKYC_PROVIDER` defaults to `simulated` and no Tencent keys are configured on the deployed environment, in line with the rule that every external service is simulated. The Tencent adapter was exercised against a Tencent sandbox during exploration only; the submitted build makes no real provider calls.
 Before a borrower can request a loan they pass an identity check: ID document scan, liveness selfie and face match.
 - **Provider:** Tencent Cloud eKYC (FaceID, global edition, web flow) when `EKYC_PROVIDER=tencent` and `TENCENT_SECRET_ID` /
   `TENCENT_SECRET_KEY` are set; otherwise (the default) a SIMULATED adapter behind the same `IdentityVerificationPort` (`ekyc` switch on the Simulated services page).

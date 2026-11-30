@@ -13,7 +13,7 @@ import { CustomerAccount, IdentityCheck } from '../entities/modules/customer';
 import { TencentEkycError } from './ekyc/tencent-ekyc.adapter';
 import { CUSTOMER_TOKEN_TYPE, CustomerPrincipal } from './customer.guard';
 import { CustomerApplicationDto, RegisterDto, SignInDto } from './dto';
-import { hashPassword, verifyPassword } from './password';
+import { hashPassword, verifyPassword } from '../auth/password';
 import { STAGE_DESCRIPTION, STAGE_LABEL, stageOf, stepsFor, timelineFor } from './progress';
 
 /** Statuses after which a request is finished, so the borrower may request the same product again. */

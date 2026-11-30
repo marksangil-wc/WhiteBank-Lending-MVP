@@ -1,8 +1,7 @@
 # AI-Assisted Development and Verification Evidence
 
-**Tool:** Claude Code (Claude Opus 5.5), the only AI tool used, including its review sub-agents. It read the brief,
-PRD, prototype and Figma, and wrote code, tests and docs in slices. I directed every slice, reviewed it, and
-approved each commit before it was pushed.
+**Tool:** Claude Code (Claude Opus 5.5) and its review sub-agents, the only AI used. It wrote code, tests and docs
+in slices; I directed and reviewed each slice and approved every commit.
 
 ```mermaid
 flowchart LR
@@ -10,8 +9,8 @@ flowchart LR
   P --> G[AI writes one slice<br/>+ tests]
   G --> V{Verify}
   V -->|tests on real PostgreSQL| T[Tests]
-  V -->|independent check| X[Recompute / real provider]
-  V -->|walk the flow| B[Browser / simulator]
+  V -->|independent check| X[Recompute]
+  V -->|walk the flow| B[Browser]
   T & X & B -->|fails| F[Fix the code or<br/>reject the AI's assumption]
   F --> V
   T & X & B -->|passes| R[I review the diff,<br/>approve the commit]
@@ -35,18 +34,19 @@ exactly to the loan for several amounts, rates (including 0%) and tenors.
 | Approver could approve a sanctions decline after a decline recommendation | Independent review agents; reproduced | Hard-decline check also at the approver's decision; regression test |
 | Provider idempotency keyed by the client's key only | Same review: reuse across cases → 500 | Server-side key per case; three regression tests |
 | Schedule returned only by the confirm call | Browser check: gone after refresh | `GET /applications/:id/loan-account` + test |
-| Tencent eKYC request built from docs | Real sandbox call: `IdCardType is required` | Document type always sent; unit test |
 
 ## What is AI-assisted vs owned by me
 
-- **AI-assisted:** first drafts of code, tests and these notes; plan proposals; the debugging above.
-- **Owned by me:** scope and deferrals, the assumptions (A1–A7), the authority and maker-checker rules, the
-  choice of integer centavos and idempotency keys, which corrections to accept, and every commit. I can explain
-  each rule and trace it through UI, API, database and tests without the tool.
+- **What I used AI for:** analysing the brief, planning, and drafting the codebase. I also used it heavily for
+  bug hunts and security testing, and to pull the mobile design assets from Figma through its connector.
+- **What I decided:** the scope and limitations, the design system, keeping eKYC simulated for the demo, and
+  which AI suggestions to accept or reject.
+- **How I checked it:** I tested each step from the start, against what was proposed, implemented and suggested.
+  I can explain any rule in this app and trace it from the screen to the database.
 
 ## Limitations of this evidence
 
-Verification is by automated tests (285 API, 22 web, 30 mobile), one independent calculation, AI review
-agents, and manual walks in the browser and iOS simulator. No human code review or load test; concurrency is
-proven on one PostgreSQL instance; real Tencent eKYC awaits account activation, so demos use the simulated check.
+Verification is by automated tests (286 API, 22 web; the deferred mobile app has its own 30), one independent
+calculation, AI review agents, and manual walks in the browser. No human code review or load test; concurrency is
+proven on one PostgreSQL instance.
 The session transcript is the full record.

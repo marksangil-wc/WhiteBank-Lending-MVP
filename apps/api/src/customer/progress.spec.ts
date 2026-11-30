@@ -1,4 +1,4 @@
-import { hashPassword, verifyPassword } from './password';
+import { hashPassword, verifyPassword } from '../auth/password';
 import { stageOf, stepsFor, timelineFor } from './progress';
 import { mask } from './customer.service';
 

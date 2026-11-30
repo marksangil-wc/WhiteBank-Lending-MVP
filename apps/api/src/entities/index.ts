@@ -21,6 +21,16 @@ export class User {
   @Column({ type: 'varchar' }) role!: Role;
   /** Approver authority limit; null for other roles. */
   @Column({ ...centavos, nullable: true }) authorityLimitCentavos!: string | null;
+  /** Salted scrypt hash. Never selected unless asked for, so it can't leak in a response. */
+  @Column({ type: 'varchar', nullable: true, select: false }) passwordHash!: string | null;
+}
+
+/** Demo-only operator who can open the role picker and act as any seeded user. Not a lending role. */
+@Entity('super_admins')
+export class SuperAdmin {
+  @PrimaryGeneratedColumn('uuid') id!: string;
+  @Column({ unique: true }) username!: string;
+  @Column({ select: false }) passwordHash!: string;
 }
 
 @Entity('applicants')
@@ -320,7 +330,7 @@ export class SimDisbursement {
 }
 
 const CORE_ENTITIES: EntityClass[] = [
-  User, Applicant, LoanProduct, Application, DecisionRecord, Recommendation,
+  User, SuperAdmin, Applicant, LoanProduct, Application, DecisionRecord, Recommendation,
   Approval, LoanAccount, ScheduleLine, Disbursement, ActivityEvent,
   BookingRequest, SimCoreLoan, SimDisbursement, Offer, SimESignEnvelope,
   InformationRequest, ComplianceEscalation, DocumentExtraction, Ruleset, ConfigEvent,

@@ -1,49 +1,57 @@
 'use client';
-import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { BrandMark } from '@/components/icons';
-import { initials } from '@/components/shell';
-import { demoSignIn, listDemoUsers, type DemoUser } from '@/lib/demo-auth';
-import { ROLE_LABEL } from '@/lib/session';
+import { useState, type FormEvent } from 'react';
+import { AuthCard } from '@/components/auth-card';
+import { Alert, Button, inputCls, Required } from '@/components/ui';
+import { signIn, superAdminSignIn } from '@/lib/demo-auth';
 
+/** Staff login (email + password), with a demo superadmin login that opens the role picker. */
 export default function SignIn() {
   const router = useRouter();
-  const [users, setUsers] = useState<DemoUser[]>([]);
+  const [mode, setMode] = useState<'staff' | 'superadmin'>('staff');
+  const [email, setEmail] = useState('');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
-  useEffect(() => { listDemoUsers().then(setUsers).catch((e) => setError(e.message)); }, []);
-
-  async function signIn(email: string) {
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    if (mode === 'staff' && (!email.trim() || !password)) return setError('Enter your email and password.');
+    if (mode === 'superadmin' && (!username.trim() || !password)) return setError('Enter the superadmin username and password.');
+    setBusy(true);
     try {
-      await demoSignIn(email);
-      router.push('/queue');
-    } catch (e) { setError((e as Error).message); }
+      if (mode === 'staff') { await signIn(email.trim(), password); router.push('/queue'); }
+      else { await superAdminSignIn(username.trim(), password); router.push('/sign-in/roles'); }
+    } catch (err) { setError((err as Error).message); } finally { setBusy(false); }
   }
 
+  function switchMode(next: 'staff' | 'superadmin') { setMode(next); setPassword(''); setError(null); }
+
   return (
-    <div style={{ minHeight: '100vh', display: 'grid', gridTemplateColumns: 'minmax(0,1fr)', placeItems: 'center', padding: '32px 16px' }}>
-      <main className="card" style={{ width: 'min(520px, 100%)' }}>
-        <div style={{ background: 'var(--ink-900)', color: '#fff', borderRadius: '14px 14px 0 0', padding: '20px 22px' }} className="brand">
-          <BrandMark /><div><b>Lending Ops</b><small>WhiteBank Lending</small></div>
-        </div>
-        <div className="bd">
-          <div className="ph" style={{ marginBottom: 12 }}>
-            <div><p className="eb">Demo sign-in</p><h1>Choose a staff user</h1><p className="d">Synthetic data only. Bureau, KYC/AML, core banking and disbursement are simulated.</p></div>
-          </div>
-          {error && <div className="trig bad" role="alert">{error}</div>}
-          {!users.length && !error && <p className="muted">Loading users…</p>}
-          <ul style={{ display: 'grid', gap: 8, listStyle: 'none', margin: 0, padding: 0 }}>
-            {users.map((u) => (
-              <li key={u.id}>
-                <button onClick={() => signIn(u.email)} className="role" style={{ width: '100%', padding: '9px 12px' }}>
-                  <span className="av" aria-hidden>{initials(u.name)}</span>
-                  <span><b>{u.name}</b><small>{ROLE_LABEL[u.role] ?? u.role} · {u.email}</small></span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </div>
-      </main>
-    </div>
+    <AuthCard eyebrow={mode === 'staff' ? 'Staff login' : 'Superadmin · demo'} title={mode === 'staff' ? 'Welcome back' : 'Log in as superadmin'}
+      description={mode === 'staff' ? 'Log in with your WhiteBank staff account.' : 'The superadmin skips individual logins and picks any seeded staff user.'}>
+      <form onSubmit={submit} noValidate>
+        {error && <div style={{ marginBottom: 12 }}><Alert>{error}</Alert></div>}
+        {mode === 'staff' ? (
+          <div className="f"><label htmlFor="login-email">Email<Required /></label>
+            <input id="login-email" type="email" autoComplete="username" className={inputCls} value={email} onChange={(e) => setEmail(e.target.value)} required aria-required /></div>
+        ) : (
+          <div className="f"><label htmlFor="login-username">Username<Required /></label>
+            <input id="login-username" autoComplete="username" className={inputCls} value={username} onChange={(e) => setUsername(e.target.value)} required aria-required /></div>
+        )}
+        <div className="f"><label htmlFor="login-password">Password<Required /></label>
+          <input id="login-password" type="password" autoComplete="current-password" className={inputCls} value={password} onChange={(e) => setPassword(e.target.value)} required aria-required /></div>
+        <Button type="submit" variant="primary" disabled={busy} style={{ width: '100%', justifyContent: 'center' }}>{busy ? 'Logging in…' : 'Log in'}</Button>
+      </form>
+      <div style={{ display: 'grid', gap: 8, marginTop: 14 }}>
+        {mode === 'staff'
+          ? <Button type="button" onClick={() => switchMode('superadmin')} style={{ width: '100%', justifyContent: 'center' }}>Log in as superadmin</Button>
+          : <Button type="button" onClick={() => switchMode('staff')} style={{ width: '100%', justifyContent: 'center' }}>Back to staff login</Button>}
+        {mode === 'staff' && <p className="muted" style={{ margin: 0, fontSize: 13, textAlign: 'center' }}>New here? <Link href="/sign-up">Create an account</Link></p>}
+      </div>
+    </AuthCard>
   );
 }

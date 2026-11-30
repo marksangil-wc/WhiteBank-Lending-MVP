@@ -5,3 +5,4 @@ process.env.THROTTLE_LIMIT ??= '100000';
 process.env.INTAKE_UPLOAD_LIMIT ??= '100000';
 process.env.CUSTOMER_AUTH_LIMIT ??= '100000';
 delete process.env.TENCENT_SECRET_ID; delete process.env.TENCENT_SECRET_KEY; // tests always use the simulated eKYC
+process.env.STAFF_AUTH_LIMIT ??= '100000';

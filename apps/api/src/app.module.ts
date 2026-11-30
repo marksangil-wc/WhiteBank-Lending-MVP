@@ -11,7 +11,7 @@ import { AuthGuard } from './auth/auth.guard';
 import { PostgresConnectionOptions } from 'typeorm/driver/postgres/PostgresConnectionOptions';
 import { AppDataSource } from './db/data-source';
 import { getJwtSecret, throttleLimit } from './config';
-import { User } from './entities';
+import { SuperAdmin, User } from './entities';
 import { HealthController } from './health/health.controller';
 import { ComplianceController } from './compliance/compliance.controller';
 import { InfoController } from './info/info.controller';
@@ -34,7 +34,7 @@ const pgOptions = AppDataSource.options as PostgresConnectionOptions; // data-so
   imports: [
     // Read DATABASE_URL at startup, not at import, so tests can point each suite at its own database.
     TypeOrmModule.forRootAsync({ useFactory: (): PostgresConnectionOptions => ({ ...pgOptions, url: process.env.DATABASE_URL ?? pgOptions.url }) }),
-    TypeOrmModule.forFeature([User]),
+    TypeOrmModule.forFeature([User, SuperAdmin]),
     JwtModule.registerAsync({
       global: true,
       useFactory: () => ({ secret: getJwtSecret(), signOptions: { expiresIn: '8h', algorithm: 'HS256' }, verifyOptions: { algorithms: ['HS256'] } }),

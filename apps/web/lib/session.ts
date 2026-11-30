@@ -5,7 +5,7 @@ export function getUser(): SessionUser | null {
   try { const raw = localStorage.getItem('wb_user'); return raw ? JSON.parse(raw) : null; } catch { return null; }
 }
 export function signOut() {
-  try { localStorage.removeItem('wb_token'); localStorage.removeItem('wb_user'); } catch { /* storage unavailable */ }
+  try { localStorage.removeItem('wb_token'); localStorage.removeItem('wb_user'); localStorage.removeItem('wb_super'); } catch { /* storage unavailable */ }
 }
 export const ROLE_LABEL: Record<Role, string> = { LOAN_OFFICER: 'Loan officer', APPROVER: 'Approver', LOAN_OPERATIONS: 'Loan operations', COMPLIANCE: 'Compliance (read-only)', BRANCH_OFFICER: 'Branch officer', CREDIT_RISK: 'Credit risk', COLLECTOR: 'Collections' };
 

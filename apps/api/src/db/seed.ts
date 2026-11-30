@@ -1,13 +1,19 @@
 /** Synthetic demo data only. Names follow the PRD's example flows. */
 import { DataSource } from 'typeorm';
 import { AppDataSource } from './data-source';
-import { Applicant, LoanProduct, Ruleset, User } from '../entities';
+import { IsNull } from 'typeorm';
+import { Applicant, LoanProduct, Ruleset, SuperAdmin, User } from '../entities';
+import { hashPassword } from '../auth/password';
 import { RULESET_V1 } from '../decision/decision-engine';
 import { seedCollections } from './seeds/collections';
 import { seedHomeLoan } from './seeds/home-loan';
 import { seedIntake } from './seeds/intake';
 
 const PHP = (pesos: number) => String(pesos * 100); // pesos → centavos
+
+/** Demo password for every seeded staff user and the superadmin (synthetic demo data only). */
+export const DEMO_PASSWORD = 'pass123';
+export const SUPERADMIN_USERNAME = 'superadmin';
 
 export async function seed(ds: DataSource) {
   await ds.transaction(async (m) => {
@@ -61,6 +67,13 @@ export async function seed(ds: DataSource) {
     await seedIntake(m);
     await seedHomeLoan(m);
     await seedCollections(m);
+
+    // Demo passwords: every seeded staff user without one gets DEMO_PASSWORD (users who signed up keep theirs).
+    const noPassword = await m.find(User, { where: { passwordHash: IsNull() }, select: { id: true } });
+    for (const u of noPassword) await m.update(User, { id: u.id }, { passwordHash: await hashPassword(DEMO_PASSWORD) });
+    if (!(await m.findOne(SuperAdmin, { where: { username: SUPERADMIN_USERNAME } }))) {
+      await m.insert(SuperAdmin, { username: SUPERADMIN_USERNAME, passwordHash: await hashPassword(DEMO_PASSWORD) });
+    }
   });
 }
 

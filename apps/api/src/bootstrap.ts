@@ -1,3 +1,4 @@
+import { webOrigins } from './config';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
@@ -8,7 +9,7 @@ export function configureApp(app: INestApplication) {
   // looks like it comes from the proxy, so all users would share one rate limit. Only enable behind a trusted proxy.
   if (process.env.TRUST_PROXY === '1') app.getHttpAdapter().getInstance().set('trust proxy', 1);
   app.use(helmet());
-  app.enableCors({ origin: process.env.WEB_ORIGIN ?? 'http://localhost:3000' });
+  app.enableCors({ origin: webOrigins() });
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
   if (process.env.NODE_ENV !== 'production') {
     const doc = SwaggerModule.createDocument(app, new DocumentBuilder().setTitle('WhiteBank Lending API').addBearerAuth().build());

@@ -76,50 +76,61 @@ class _LoanProductsScreenState extends State<LoanProductsScreen> {
                     for (final p in products ?? const <Product>[])
                       Padding(
                         padding: const EdgeInsets.only(bottom: 12),
-                        child: Material(
-                          // Rows sit lighter than the lavender page, as in the Figma "Loan Application" list.
-                          color: const Color(0xFFF4F3FA),
-                          borderRadius: BorderRadius.circular(12),
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(12),
-                            onTap: () => Navigator.of(context).push(
-                              MaterialPageRoute(
-                                builder: (_) => LoanFormScreen(product: p),
-                              ),
+                        child: Semantics(
+                          button: true,
+                          label:
+                              '${p.name}, ${formatCentavos(p.minAmountCentavos)} to ${formatCentavos(p.maxAmountCentavos)}, ${p.minTenorMonths} to ${p.maxTenorMonths} months',
+                          excludeSemantics: true,
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => LoanFormScreen(product: p),
                             ),
-                            child: Padding(
-                              padding: const EdgeInsets.all(16),
-                              child: Row(
-                                children: [
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          p.name,
-                                          style: const TextStyle(
-                                            fontSize: 16,
-                                            fontWeight: FontWeight.w600,
-                                            color: Brand.inkDark,
+                          ),
+                          child: Material(
+                            // Rows sit lighter than the lavender page, as in the Figma "Loan Application" list.
+                            color: const Color(0xFFF4F3FA),
+                            borderRadius: BorderRadius.circular(12),
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(12),
+                              onTap: () => Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  builder: (_) => LoanFormScreen(product: p),
+                                ),
+                              ),
+                              child: Padding(
+                                padding: const EdgeInsets.all(16),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            p.name,
+                                            style: const TextStyle(
+                                              fontSize: 16,
+                                              fontWeight: FontWeight.w600,
+                                              color: Brand.inkDark,
+                                            ),
                                           ),
-                                        ),
-                                        const SizedBox(height: 4),
-                                        Text(
-                                          productTerms(p),
-                                          style: const TextStyle(
-                                            fontSize: 12,
-                                            color: Brand.base80,
+                                          const SizedBox(height: 4),
+                                          Text(
+                                            productTerms(p),
+                                            style: const TextStyle(
+                                              fontSize: 12,
+                                              color: Brand.base80,
+                                            ),
                                           ),
-                                        ),
-                                      ],
+                                        ],
+                                      ),
                                     ),
-                                  ),
-                                  const Icon(
-                                    Icons.chevron_right,
-                                    color: Brand.inkDark,
-                                  ),
-                                ],
+                                    const Icon(
+                                      Icons.chevron_right,
+                                      color: Brand.inkDark,
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
                           ),

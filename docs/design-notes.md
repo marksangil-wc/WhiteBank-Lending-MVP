@@ -254,6 +254,6 @@ tenure, DTI and file depth); scorecard *points* are still code (`scorecard-v2`),
 4. Borrower notifications, then the web-first borrower channel if WhiteBank wants self-service.
 5. Contract tests running every simulator and real adapter against one conformance suite (PRD IH-009).
 
-**How to verify.** `pnpm test`: 292 API tests (unit + integration on a real embedded PostgreSQL) and 22 web tests.
+**How to verify.** `pnpm test`: 295 API tests (unit + integration on a real embedded PostgreSQL) and 22 web tests.
 F1 per the PRD: Maria, ₱150,000 / 24 → 742 (A), auto-approved → ₱7,930.66/month signed → booked by two operations
 users → disbursed; `GET /applications/:id/reconciliation` passes. Demo script: `README.md`.

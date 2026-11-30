@@ -1,7 +1,9 @@
 import { randomUUID } from 'crypto';
 import request from 'supertest';
 import type { ServicingSnapshot } from '@whitebank/contracts';
-import { ActivityEvent, User } from '../entities';
+import { ActivityEvent, Application, BookingRequest, DecisionRecord, Disbursement, Offer, User } from '../entities';
+import { seed } from '../db/seed';
+import { TERESA } from '../db/seeds/collections';
 import { CollectionCase, SimServicingRestructure } from '../entities/modules/collections';
 import { bootHarness, Harness, PHP } from '../test/harness';
 import { CollectionsClock } from './clock';
@@ -31,6 +33,54 @@ describe('Collections F7 (integration)', () => {
   beforeEach(() => setClock('2026-11-30T02:00:00Z')); // 10:00 in Manila
   afterEach(() => { (['servicing', 'reminders'] as const).forEach((p) => h?.sim.set(p, 'ok')); });
   afterAll(() => h?.close());
+
+  describe("Teresa's seeded loan (WB-F7TERESA)", () => {
+    const teresa = () => h.ds.getRepository(Application).findOneByOrFail({ reference: TERESA.reference });
+
+    it('has a full history, so its offer, loan account and reconciliation all load', async () => {
+      const { id } = await teresa();
+      const offer = await http().get(`/applications/${id}/offer`).set(as(ops)).expect(200);
+      expect(offer.body).toMatchObject({ signed: true, offer: { principalCentavos: TERESA.principalCentavos.toString(), tenorMonths: TERESA.tenorMonths } });
+      const loan = await http().get(`/applications/${id}/loan-account`).set(as(ops)).expect(200);
+      expect(loan.body.schedule).toHaveLength(TERESA.tenorMonths);
+      expect(loan.body.disbursement).toMatchObject({ amountCentavos: TERESA.principalCentavos.toString() });
+      const rec = await http().get(`/applications/${id}/reconciliation`).set(as(ops)).expect(200);
+      expect(rec.body.checks.filter((c: { ok: boolean }) => !c.ok)).toEqual([]);
+      expect(rec.body.allOk).toBe(true);
+      const decisions = await h.ds.getRepository(DecisionRecord).find({ where: { application: { id } } });
+      const re = await http().get(`/applications/${id}/decisions/${decisions[0].id}/reproduce`).set(as(officer)).expect(200);
+      expect(re.body.reproducible).toBe(true);
+    });
+
+    it('backfills the history on an older database that has only the loan, and re-running adds nothing', async () => {
+      const { id } = await teresa();
+      const account = await h.ds.query('SELECT id FROM loan_accounts WHERE "applicationId" = $1', [id]);
+      await h.ds.getRepository(Disbursement).delete({ loanAccountId: account[0].id });
+      await h.ds.getRepository(BookingRequest).delete({ applicationId: id });
+      await h.ds.getRepository(Offer).delete({ applicationId: id });
+      await h.ds.getRepository(DecisionRecord).delete({ application: { id } });
+      await seed(h.ds);
+      await seed(h.ds);
+      expect(await h.ds.getRepository(DecisionRecord).count({ where: { application: { id } } })).toBe(1);
+      expect(await h.ds.getRepository(Offer).count({ where: { applicationId: id } })).toBe(1);
+      expect(await h.ds.getRepository(BookingRequest).count({ where: { applicationId: id } })).toBe(1);
+      expect(await h.ds.getRepository(Disbursement).count({ where: { loanAccountId: account[0].id } })).toBe(1);
+      const rec = await http().get(`/applications/${id}/reconciliation`).set(as(ops)).expect(200);
+      expect(rec.body.allOk).toBe(true);
+    });
+
+    it('reports a missing decision as a failed check instead of a server error', async () => {
+      const { id } = await teresa();
+      await h.ds.getRepository(DecisionRecord).delete({ application: { id } });
+      const rec = await http().get(`/applications/${id}/reconciliation`).set(as(ops)).expect(200);
+      expect(rec.body.allOk).toBe(false);
+      expect(rec.body.checks).toEqual(expect.arrayContaining([
+        expect.objectContaining({ check: 'Decision record exists', ok: false }),
+        expect.objectContaining({ check: 'Booked rate equals the rate the decision used', ok: false, detail: 'no decided rate' }),
+      ]));
+      await seed(h.ds);
+    });
+  });
 
   const run = () => http().post('/collections/run-delinquency').set(as(ops));
   const setAsOf = (asOf: string) => http().put('/collections/demo/as-of').set(as(ops)).send({ asOf }).expect(200);

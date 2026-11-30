@@ -26,7 +26,7 @@ PRD flow F7: Teresa Villanueva, 34 days past due → reminders → collector cal
 
 ## Seed
 - Teresa Villanueva (synthetic): ₱120,000 over 24 months at 24% p.a., first due 2026-06-27, account `SIM-LN-F7000001`, application `WB-F7TERESA` (DISBURSED). Instalments 5 and 6 are missed and the servicing as-of date is 2026-11-30, so after the job runs she is **34 DPD in the 31–60 bucket**.
-- The seed inserts records directly, with no decision record or offer, so `/applications/:id/reconciliation` is not meaningful for her.
+- The seed also writes the history a real loan picks up on the way to DISBURSED: an auto-approve decision record on the simulated prime bureau profile (reproducible), a signed offer, a booking request (prepared by Oscar, confirmed by Olive) and the disbursement. Her offer, loan account and `/applications/:id/reconciliation` all load and pass. Each record is written only if missing, so re-running the seed on an older database adds her history without duplicates.
 - The as-of date is only set if none exists, so a demo that moved it keeps its date.
 
 ## Assumptions
@@ -45,7 +45,7 @@ PRD flow F7: Teresa Villanueva, 34 days past due → reminders → collector cal
 
 ## Tests
 - `src/collections/delinquency.spec.ts` (21 unit tests): bucket boundaries 0/1/30/31/60/61/90/91, DPD maths, interest-first allocation, Manila contact hours and day, restructure reconciliation (a 1-centavo difference is refused).
-- `src/collections/collections.int.spec.ts` (10 integration tests): the full F7 path for Teresa; the job's bucket boundaries on a real booked loan, then cure; contact hours (07:59 / 08:00 / 20:00); a daily cap of 3 under 5 concurrent calls; promise-to-pay validation; reminder failure then retry; restructure role checks, maker-checker, authority, outage, timeout with lost reply, and a concurrent same-key replay (core applied once); write-off eligibility, maker-checker, authority and recoveries (replay, over-limit, future date); servicing outage (the job changes nothing, the case page shows the error); role 403s.
+- `src/collections/collections.int.spec.ts` (13 integration tests): the full F7 path for Teresa; the job's bucket boundaries on a real booked loan, then cure; contact hours (07:59 / 08:00 / 20:00); a daily cap of 3 under 5 concurrent calls; promise-to-pay validation; reminder failure then retry; restructure role checks, maker-checker, authority, outage, timeout with lost reply, and a concurrent same-key replay (core applied once); write-off eligibility, maker-checker, authority and recoveries (replay, over-limit, future date); servicing outage (the job changes nothing, the case page shows the error); role 403s; Teresa's seeded history (offer, loan account, reconciliation all pass, decision reproduces), its backfill on an older database, and a missing decision reported as a failed reconciliation check instead of a 500.
 - Full suite: 201 API tests pass (170 existing + 31 new).
 
 ## Shared files touched

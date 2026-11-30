@@ -220,8 +220,9 @@ export class BookingService {
       const terms = await approvedTerms(this.ds.manager, app);
       checks.push({ check: 'Booked principal equals approved amount', ok: terms.principalCentavos === account.principalCentavos, detail: `${account.principalCentavos} vs ${terms.principalCentavos}` });
       checks.push({ check: 'Booked tenor equals approved tenor', ok: terms.tenorMonths === account.tenorMonths, detail: `${account.tenorMonths} vs ${terms.tenorMonths} months` });
-      const rate = await decidedRateBps(this.ds.manager, id);
-      checks.push({ check: 'Booked rate equals the rate the decision used', ok: rate === account.annualRateBps, detail: `${account.annualRateBps} vs ${rate} bps` });
+      // A case with no decision record fails this check instead of failing the whole report.
+      const rate = decision ? await decidedRateBps(this.ds.manager, id).catch(() => null) : null;
+      checks.push({ check: 'Booked rate equals the rate the decision used', ok: rate === account.annualRateBps, detail: rate === null ? 'no decided rate' : `${account.annualRateBps} vs ${rate} bps` });
       const offer = await this.ds.getRepository(Offer).findOne({ where: { applicationId: id } });
       checks.push({ check: 'Loan account matches the signed offer', ok: !!offer && offer.principalCentavos === account.principalCentavos && offer.tenorMonths === account.tenorMonths && offer.annualRateBps === account.annualRateBps && offer.totalInterestCentavos === account.totalInterestCentavos, detail: offer ? offer.envelopeId : 'no signed offer' });
       const req = await this.ds.getRepository(BookingRequest).findOne({ where: { applicationId: id } });

@@ -46,7 +46,7 @@ exactly to the loan for several amounts, rates (including 0%) and tenors.
 
 ## Limitations of this evidence
 
-Verification is by automated tests (292 API, 22 web; the deferred mobile app has its own 30), one independent
+Verification is by automated tests (295 API, 22 web; the deferred mobile app has its own 30), one independent
 calculation, AI review agents, and manual walks in the browser. No human code review or load test; concurrency is
 proven on one PostgreSQL instance.
 The session transcript is the full record.

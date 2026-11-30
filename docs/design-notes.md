@@ -176,7 +176,7 @@ and `bookingIdempotencyKey`, with the schedule copied from the core. Disburse wr
 
 | Control | Where it is enforced |
 |---|---|
-| Signed-in user | Global `AuthGuard`: HS256 JWT, required 32+ char secret; token carries only the user id, role re-read from the DB each request |
+| Signed-in user | Email + password login (salted scrypt, rate-limited); global `AuthGuard`: HS256 JWT, required 32+ char secret; token carries only the user id, role re-read from the DB each request; superadmin tokens are refused by every lending route |
 | Role per action | `@Roles(...)` on each route **and** the role list on each state transition |
 | Case visibility | `ApplicationsService.getVisible`: status set per role; out-of-role cases return 404 |
 | Maker-checker | `assertMakerChecker` in `ReviewService.decide`; `BookingService.confirm` refuses the preparer; rule changes need drafter, approver and a third user to go live (`RulesetsService`) |
@@ -237,8 +237,9 @@ tenure, DTI and file depth); scorecard *points* are still code (`scorecard-v2`),
 ## 7. Limitations and next steps
 
 **Known limitations**
-- Demo sign-in has no password or MFA, so a demo-mode deployment is effectively public (synthetic data only);
-  simulation switches are in memory and shared. Both disappear with `DEMO_MODE=false`.
+- Staff log in with a password but no MFA, and every seeded user shares the published demo password `pass123`; demo-mode
+  sign-up and the superadmin picker make a demo deployment effectively public (synthetic data only). Simulation switches
+  are in memory and shared. Sign-up, the superadmin and the switches disappear with `DEMO_MODE=false`.
 - The token sits in browser storage (XSS exposure); production should use an httpOnly SameSite cookie, CSRF protection and a CSP. Tokens last 8 hours with no revocation beyond the per-request role check.
 - Provider calls run outside the DB transaction: two simultaneous submits may screen twice (one decision stored).
 - Product terms and authority limits live in seed data; the kill switch has no second approver, by design.
@@ -253,6 +254,6 @@ tenure, DTI and file depth); scorecard *points* are still code (`scorecard-v2`),
 4. Borrower notifications, then the web-first borrower channel if WhiteBank wants self-service.
 5. Contract tests running every simulator and real adapter against one conformance suite (PRD IH-009).
 
-**How to verify.** `pnpm test`: 286 API tests (unit + integration on a real embedded PostgreSQL) and 22 web tests.
+**How to verify.** `pnpm test`: 292 API tests (unit + integration on a real embedded PostgreSQL) and 22 web tests.
 F1 per the PRD: Maria, ₱150,000 / 24 → 742 (A), auto-approved → ₱7,930.66/month signed → booked by two operations
 users → disbursed; `GET /applications/:id/reconciliation` passes. Demo script: `README.md`.

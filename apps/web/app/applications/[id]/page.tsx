@@ -11,7 +11,7 @@ import { OfferPanel } from '@/components/offer-panel';
 import { api } from '@/lib/api';
 import { peso } from '@/lib/money';
 import { getUser } from '@/lib/session';
-import { slaState, type CaseDetail, type Status } from '@/lib/types';
+import { CHANNEL_LABEL, slaState, type CaseDetail, type Status } from '@/lib/types';
 import { InfoCard, EscalationCard, Kv } from '@/components/case-extras';
 import { HomeLoanCards } from '@/components/home-loan-panel';
 
@@ -79,7 +79,7 @@ export default function CasePage() {
             <span><b>{a.tenorMonths}</b> months</span>
             <span>{a.product.name} · {pct(a.product.annualRateBps)} p.a.</span>
             <span>Purpose: {a.purpose}</span>
-            <span>{{ BRANCH: 'Branch-assisted', STAFF: 'Staff-captured', INTAKE: 'Email or file intake' }[a.channel]} · <span className="mono">{a.rulesetVersion}</span></span>
+            <span>{CHANNEL_LABEL[a.channel]} · <span className="mono">{a.rulesetVersion}</span></span>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2 sm:flex-col sm:items-end"><StatusPill status={a.status} /><SlaChip sla={slaState(a.referredAt, a.status)} /></div>

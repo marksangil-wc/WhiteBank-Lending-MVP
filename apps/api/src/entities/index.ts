@@ -6,6 +6,7 @@ import type { ApplicationStatus, CoreBookingResult, PayslipExtraction, Role, Sta
 import type { RulesetParams } from '../decision/decision-engine';
 import type { EntityClass } from './entity-class';
 import { COLLECTIONS_ENTITIES } from './modules/collections';
+import { CUSTOMER_ENTITIES } from './modules/customer';
 import { HOME_LOAN_ENTITIES } from './modules/home-loan';
 import { INTAKE_ENTITIES } from './modules/intake';
 
@@ -66,15 +67,16 @@ export class Application {
   /** Borrower consent to checks and data processing, captured with the application (PRD INT-006). */
   @Column({ type: 'varchar', nullable: true }) consentVersion!: string | null;
   @Column({ type: 'timestamptz', nullable: true }) consentGivenAt!: Date | null;
-  /** Where the application was captured: by a loan officer, or assisted at a branch (PRD F3). */
-  @Column({ type: 'varchar', default: 'STAFF' }) channel!: 'STAFF' | 'BRANCH' | 'INTAKE';
+  /** Where the application was captured: by a loan officer, assisted at a branch (PRD F3), email or file intake (F4), or by the borrower in the customer app. */
+  @Column({ type: 'varchar', default: 'STAFF' }) channel!: 'STAFF' | 'BRANCH' | 'INTAKE' | 'MOBILE';
   /** Ruleset live when the application was created; in-flight cases keep it after a new version is published (PRD F8). */
   @Column({ type: 'varchar', default: 'ruleset-v1' }) rulesetVersion!: string;
   /** Income confirmed by staff from the payslip, when one was scanned (PRD F3). */
   @Column({ ...centavos, nullable: true }) verifiedIncomeCentavos!: string | null;
   /** When the case was referred; the review SLA (1 business day, PRD §3) runs from here. */
   @Column({ type: 'timestamptz', nullable: true }) referredAt!: Date | null;
-  @ManyToOne(() => User) @JoinColumn() createdBy!: User;
+  /** Staff user who captured it; null when the borrower requested it in the customer app. */
+  @ManyToOne(() => User, { nullable: true }) @JoinColumn() createdBy!: User | null;
   @VersionColumn() version!: number;
   @CreateDateColumn() createdAt!: Date;
   @UpdateDateColumn() updatedAt!: Date;
@@ -325,4 +327,4 @@ const CORE_ENTITIES: EntityClass[] = [
 ];
 
 /** Every entity: the core set plus each track's own list (entities/modules/*), so tracks never edit this line. */
-export const ENTITIES: EntityClass[] = [...CORE_ENTITIES, ...INTAKE_ENTITIES, ...HOME_LOAN_ENTITIES, ...COLLECTIONS_ENTITIES];
+export const ENTITIES: EntityClass[] = [...CORE_ENTITIES, ...INTAKE_ENTITIES, ...HOME_LOAN_ENTITIES, ...COLLECTIONS_ENTITIES, ...CUSTOMER_ENTITIES];

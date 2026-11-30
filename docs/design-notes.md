@@ -208,6 +208,7 @@ state) and writes an `ActivityEvent` with actor, from, to, time and payload in t
 | Applicant data | `GET /applicants` loan officers only, picker fields only | `security.int.spec.ts` |
 | Abuse and exposure | helmet headers; rate limit (sign-in 20/min); Swagger off in production; DB bound to localhost; `pnpm audit` clean | `security.int.spec.ts` |
 | Demo-only features | passwordless sign-in and `PUT /simulation` (ops only) exist only while `DEMO_MODE` is not `false` | `security.int.spec.ts` |
+| Customer app (add-on) | `/customer/*` routes skip the staff guard and use `CustomerGuard`: only a customer token (`typ: customer`) is accepted, and staff routes reject it (no `id` claim). Every read is scoped to the borrower's own applicant (others' ids return 404); passwords are salted scrypt hashes; sign-up/sign-in 10/min; borrowers see a plain stage and milestones, never scores, rules or staff names | `customer.int.spec.ts`, `progress.spec.ts` |
 
 The UI hides actions a role cannot take, but nothing depends on that: every rule above holds against the raw API.
 
@@ -278,6 +279,8 @@ tenure, DTI and file depth); scorecard *points* are still code (`scorecard-v2`),
 - The F2 statement analysis informs the reviewer; it does not change the stored decision or `verifiedIncomeCentavos` (an F3 input captured before the decision).
 - New F4/F5/F7 tables reference their parent rows by id without database foreign keys (module isolation); integrity is enforced in the services.
 - Loan officers share one queue and can act on each other's cases; there is no case assignment (PRD WF-002).
+- The customer app (add-on, outside the PRD) has no email verification, password reset, MFA or push notifications; the
+  app polls for progress. A request arrives as a consented draft that a loan officer submits for the decision.
 
 **Next most valuable steps**
 1. Real SSO/MFA via the WhiteBank backoffice module; restrict the simulation controls to non-production.

@@ -17,6 +17,9 @@ import { CreateApplicationDto } from './dto';
 import { CONSENT_VERSION } from '../offers/terms';
 import { appraisedValueForSubmit } from '../home-loan/secured';
 
+/** A borrower creating their own application in the customer app. */
+export interface CustomerCreator { customerId: string; name: string }
+
 const OUTCOME_STATUS = { AUTO_APPROVE: 'AUTO_APPROVED', REFER: 'REFERRED', AUTO_DECLINE: 'AUTO_DECLINED' } as const;
 
 @Injectable()
@@ -46,16 +49,29 @@ export class ApplicationsService {
    * Inserts a DRAFT inside the caller's transaction and logs it. Callers validate the terms first.
    * Intake drafts (PRD F4) start without consent; it is recorded later with recordConsent.
    */
-  async insertDraft(m: EntityManager, d: DraftTerms, user: AuthUser, opts: { channel: Application['channel']; consent: boolean; payload?: Record<string, unknown> }) {
+  /**
+   * Creates a DRAFT. The creator is a staff user, or a borrower using the customer app (then the case has no
+   * staff creator and the history names the borrower).
+   */
+  async insertDraft(m: EntityManager, d: DraftTerms, creator: AuthUser | CustomerCreator, opts: { channel: Application['channel']; consent: boolean; payload?: Record<string, unknown> }) {
     // In-flight applications keep the ruleset that was live when they were created (PRD F8).
     const ruleset = await this.rulesets.live(m);
     const consentVersion = opts.consent ? CONSENT_VERSION : null;
     const app = await m.save(Application, m.create(Application, {
       reference: `WB-${randomBytes(4).toString('hex').toUpperCase()}`,
       applicant: d.applicant, product: d.product, amountCentavos: d.amountCentavos, tenorMonths: d.tenorMonths, channel: opts.channel, rulesetVersion: ruleset.version,
-      purpose: d.purpose, status: 'DRAFT', consentVersion, consentGivenAt: opts.consent ? new Date() : null, createdBy: { id: user.id } as User,
+      purpose: d.purpose, status: 'DRAFT', consentVersion, consentGivenAt: opts.consent ? new Date() : null,
+      createdBy: 'customerId' in creator ? null : { id: creator.id } as User,
     }));
-    await this.workflow.log(m, app.id, user, 'APPLICATION_CREATED', null, 'DRAFT', { amountCentavos: d.amountCentavos, tenorMonths: d.tenorMonths, consentVersion, channel: opts.channel, rulesetVersion: ruleset.version, ...opts.payload });
+    const payload = { amountCentavos: d.amountCentavos, tenorMonths: d.tenorMonths, consentVersion, channel: opts.channel, rulesetVersion: ruleset.version, ...opts.payload };
+    if ('customerId' in creator) {
+      await m.save(ActivityEvent, m.create(ActivityEvent, {
+        applicationId: app.id, actorId: null, actorLabel: `${creator.name} (borrower, customer app)`, action: 'APPLICATION_CREATED', fromStatus: null, toStatus: 'DRAFT',
+        payload: { ...payload, customerAccountId: creator.customerId },
+      }));
+    } else {
+      await this.workflow.log(m, app.id, creator, 'APPLICATION_CREATED', null, 'DRAFT', payload);
+    }
     return app;
   }
 

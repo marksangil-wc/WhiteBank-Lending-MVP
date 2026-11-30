@@ -25,6 +25,7 @@ import { SimulatorsModule } from './simulators/simulators.module';
 import { CollectionsModule } from './collections/collections.module';
 import { HomeLoanModule } from './home-loan/home-loan.module';
 import { IntakeModule } from './intake/intake.module';
+import { CustomerModule } from './customer/customer.module';
 import { SharedModule } from './shared/shared.module';
 
 const pgOptions = AppDataSource.options as PostgresConnectionOptions; // data-source.ts is always postgres
@@ -46,6 +47,8 @@ const pgOptions = AppDataSource.options as PostgresConnectionOptions; // data-so
     IntakeModule,
     HomeLoanModule,
     CollectionsModule,
+    // Customer mobile app (add-on channel).
+    CustomerModule,
   ],
   controllers: [AuthController, HealthController, CatalogController, ApplicationsController, ReviewController, InfoController, ComplianceController, RulesetsController, OffersController, BookingController],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }, { provide: APP_GUARD, useClass: AuthGuard }, ReviewService, InfoService, OffersService],

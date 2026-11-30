@@ -1,4 +1,4 @@
-import { getJwtSecret, isDemoMode, throttleLimit } from './config';
+import { customerAuthLimit, getJwtSecret, isDemoMode, throttleLimit } from './config';
 
 describe('config', () => {
   it.each([[undefined], [''], ['short'], ['change-me-dev-only-but-padded-to-be-long-enough']])('refuses a missing, short or placeholder JWT secret (%p)', (v) => {
@@ -15,5 +15,14 @@ describe('config', () => {
     expect(throttleLimit({})).toBe(300);
     expect(throttleLimit({ THROTTLE_LIMIT: 'abc' })).toBe(300);
     expect(throttleLimit({ THROTTLE_LIMIT: '5' })).toBe(5);
+  });
+});
+
+describe('customerAuthLimit', () => {
+  it('defaults to 10 and accepts only positive integers', () => {
+    expect(customerAuthLimit({})).toBe(10);
+    expect(customerAuthLimit({ CUSTOMER_AUTH_LIMIT: '3' })).toBe(3);
+    expect(customerAuthLimit({ CUSTOMER_AUTH_LIMIT: '0' })).toBe(10);
+    expect(customerAuthLimit({ CUSTOMER_AUTH_LIMIT: 'abc' })).toBe(10);
   });
 });

@@ -26,9 +26,10 @@ sleep when idle: open both URLs a minute before a demo. Demo mode makes sign-in 
 - [Product and technical design notes](docs/design-notes.md): scope, journey, diagrams, security boundaries, decisions, limitations
 - [AI-assisted development evidence](docs/ai-evidence.md)
 - Flow details: [F4 intake](docs/tracks/f4-intake.md), [F5 home loan and committee](docs/tracks/f5-home-loan.md), [F7 collections](docs/tracks/f7-collections.md)
+- [Customer mobile app](docs/tracks/customer-app.md) (add-on, not in the PRD) and its [Flutter project](apps/mobile/README.md)
 
 ## Stack
-NestJS 11 + TypeORM + PostgreSQL (`apps/api`), Next.js 16 + React 19 + Tailwind 4 (`apps/web`), pnpm + Turborepo.
+NestJS 11 + TypeORM + PostgreSQL (`apps/api`), Next.js 16 + React 19 + Tailwind 4 (`apps/web`), Flutter customer app (`apps/mobile`), pnpm + Turborepo.
 
 ## Run locally
 ```bash
@@ -105,6 +106,7 @@ Integration tests boot the real Nest app over HTTP against a throwaway PostgreSQ
 | Disburse | `POST /applications/:id/disburse` (Idempotency-Key) | Loan operations |
 | Case, history, checks | `GET /applications/:id`, `/loan-account`, `/reconciliation`, `/decisions/:id/reproduce` | Any role that can see the case |
 | Simulated failures | `PUT /simulation` `{ provider, mode }` | Loan operations (demo mode only) |
+| Customer app (add-on) | `POST /customer/register`, `/customer/sign-in`; `GET /customer/me`, `/customer/products`, `/customer/applications[/:id]`; `POST /customer/applications` | Borrower (customer token, own data only) |
 
 ## Security settings
 - `JWT_SECRET` is required (32+ random characters); there is no fallback. Tokens carry only the user id; the role
@@ -112,7 +114,10 @@ Integration tests boot the real Nest app over HTTP against a throwaway PostgreSQ
 - `DEMO_MODE=true` enables passwordless demo sign-in and the provider failure switches. Set `DEMO_MODE=false`
   anywhere that isn't a demo; both then return 404. Treat a demo-mode deployment as public: synthetic data only.
 - Helmet security headers, a per-client rate limit (`THROTTLE_LIMIT`, default 300/min; demo sign-in 20/min), and
-  Swagger only when `NODE_ENV` is not `production`. Intake uploads are limited separately (`INTAKE_UPLOAD_LIMIT`, default 10/min).
+  Swagger only when `NODE_ENV` is not `production`. Intake uploads are limited separately (`INTAKE_UPLOAD_LIMIT`, default 10/min), and so are customer-app sign-up and sign-in
+  (`CUSTOMER_AUTH_LIMIT`, default 10/min).
+- Customer-app passwords are stored as salted scrypt hashes. Customer and staff tokens are different kinds: a customer
+  token is refused on every staff route and a staff token on every customer route.
 - Docker Postgres listens on `127.0.0.1` only; set `POSTGRES_PASSWORD` to change the default.
 
 ## Money

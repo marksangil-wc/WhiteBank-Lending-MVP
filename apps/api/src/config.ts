@@ -31,3 +31,9 @@ export function intakeUploadLimit(env: NodeJS.ProcessEnv = process.env): number 
   const n = Number(env.INTAKE_UPLOAD_LIMIT ?? 10);
   return Number.isInteger(n) && n > 0 ? n : 10;
 }
+
+/** Customer-app sign-up and sign-in attempts per client per minute (default 10), to slow password guessing. */
+export function customerAuthLimit(env: NodeJS.ProcessEnv = process.env): number {
+  const n = Number(env.CUSTOMER_AUTH_LIMIT ?? 10);
+  return Number.isInteger(n) && n > 0 ? n : 10;
+}

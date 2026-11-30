@@ -4,7 +4,10 @@ export type Status =
 
 export interface Applicant { id: string; fullName: string; dateOfBirth: string; monthlyIncomeCentavos: string; employer: string; employmentMonths: number }
 export interface Product { id: string; code: string; name: string; minAmountCentavos: string; maxAmountCentavos: string; minTenorMonths: number; maxTenorMonths: number; annualRateBps: number; autoApproveLimitCentavos: string; secured: boolean }
-export interface Application { channel: 'STAFF' | 'BRANCH' | 'INTAKE'; rulesetVersion: string; verifiedIncomeCentavos: string | null; referredAt: string | null; consentVersion: string | null; consentGivenAt: string | null; id: string; reference: string; applicant: Applicant; product: Product; amountCentavos: string; tenorMonths: number; purpose: string; status: Status; createdAt: string; updatedAt: string }
+export type Channel = 'STAFF' | 'BRANCH' | 'INTAKE' | 'MOBILE';
+/** Where a case was captured, as staff see it. MOBILE = the borrower requested it in the customer app. */
+export const CHANNEL_LABEL: Record<Channel, string> = { STAFF: 'Staff-captured', BRANCH: 'Branch-assisted', INTAKE: 'Email or file intake', MOBILE: 'Customer app' };
+export interface Application { channel: Channel; rulesetVersion: string; verifiedIncomeCentavos: string | null; referredAt: string | null; consentVersion: string | null; consentGivenAt: string | null; id: string; reference: string; applicant: Applicant; product: Product; amountCentavos: string; tenorMonths: number; purpose: string; status: Status; createdAt: string; updatedAt: string }
 export interface Decision {
   id: string; rulesetVersion: string; scorecardVersion: string; inputs: Record<string, unknown>;
   ruleResults: Array<{ code: string; name: string; outcome: 'PASS' | 'FAIL' | 'REFER'; detail: string }>;

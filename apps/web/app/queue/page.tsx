@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 import { Shell } from '@/components/shell';
-import { Alert, Card, Empty, PageHeader, SlaChip, StatusPill } from '@/components/ui';
+import { Alert, Card, Empty, PageHeader, Pill, SlaChip, StatusPill } from '@/components/ui';
 import { api } from '@/lib/api';
 import { peso } from '@/lib/money';
 import { getUser, type Role } from '@/lib/session';
@@ -56,7 +56,7 @@ export default function Queue() {
                 {rows.map((a) => (
                   <tr key={a.id} className="cl" onClick={() => router.push(`/applications/${a.id}`)}>
                     <td className="mono"><Link href={`/applications/${a.id}`} onClick={(e) => e.stopPropagation()}>{a.reference}</Link></td>
-                    <td className="strong">{a.applicant.fullName}</td>
+                    <td className="strong">{a.applicant.fullName}{a.channel === 'MOBILE' && <> <Pill tone="info">Customer app</Pill></>}</td>
                     <td className="r num">{peso(a.amountCentavos)}</td>
                     <td>{a.tenorMonths} mo</td>
                     <td><StatusPill status={a.status} /></td>

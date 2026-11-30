@@ -13,8 +13,12 @@ export const DEFAULT_ID_CARD_TYPE = 'InternationalIDPassport';
 
 export interface TencentEkycConfig { secretId: string; secretKey: string; region: string; ruleId?: string; idCardType: string }
 
-/** Reads the Tencent eKYC settings from the environment; null when the credentials aren't set. */
+/**
+ * Reads the Tencent eKYC settings from the environment. Tencent is opt-in: null (so the simulated eKYC is used)
+ * unless EKYC_PROVIDER=tencent and both credentials are set. Keys can stay configured while Tencent is switched off.
+ */
 export function tencentEkycConfig(env: NodeJS.ProcessEnv = process.env): TencentEkycConfig | null {
+  if (env.EKYC_PROVIDER?.trim().toLowerCase() !== 'tencent') return null;
   const secretId = env.TENCENT_SECRET_ID?.trim();
   const secretKey = env.TENCENT_SECRET_KEY?.trim();
   if (!secretId || !secretKey) return null;

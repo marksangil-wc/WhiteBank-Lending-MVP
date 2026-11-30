@@ -14,8 +14,8 @@ Three resources in the **same region** (e.g. Singapore) so the API reaches the d
    - Health check path: `/health`
    - Env: `DATABASE_URL` (internal URL), `JWT_SECRET` (generate, 32+ chars), `DEMO_MODE=true`, `NODE_ENV=production`,
      `TRUST_PROXY=1`, `WEB_ORIGIN=https://<web-service>.onrender.com`, `NODE_VERSION=22`
-   - Optional, customer-app eKYC: `TENCENT_SECRET_ID`, `TENCENT_SECRET_KEY`, `TENCENT_EKYC_REGION` (e.g. `ap-singapore`),
-     `PUBLIC_API_URL=https://<api-service>.onrender.com`. Without the keys the app uses a simulated eKYC.
+   - Optional, customer-app eKYC: `EKYC_PROVIDER=tencent` plus `TENCENT_SECRET_ID`, `TENCENT_SECRET_KEY`, `TENCENT_EKYC_REGION`
+     (e.g. `ap-singapore`) and `PUBLIC_API_URL=https://<api-service>.onrender.com`. Otherwise the app uses a simulated eKYC.
 3. **Web – Web Service** (Node, repo root):
    - Build: `corepack enable && pnpm install --frozen-lockfile --prod=false && pnpm --filter @whitebank/contracts build && pnpm --filter @whitebank/web build`
    - Start: `pnpm --filter @whitebank/web start`

@@ -19,11 +19,16 @@ describe('tc3Headers', () => {
 });
 
 describe('tencentEkycConfig', () => {
-  it('is null without both credentials and defaults the region', () => {
+  const keys = { TENCENT_SECRET_ID: 'x', TENCENT_SECRET_KEY: 'y' };
+  it('is opt-in: null unless EKYC_PROVIDER=tencent, even with keys set', () => {
     expect(tencentEkycConfig({})).toBeNull();
-    expect(tencentEkycConfig({ TENCENT_SECRET_ID: 'x' })).toBeNull();
-    expect(tencentEkycConfig({ TENCENT_SECRET_ID: 'x', TENCENT_SECRET_KEY: 'y' })).toMatchObject({ region: 'ap-singapore', idCardType: 'InternationalIDPassport' });
-    expect(tencentEkycConfig({ TENCENT_SECRET_ID: 'x', TENCENT_SECRET_KEY: 'y', TENCENT_EKYC_ID_CARD_TYPE: 'PhilippinesUMID' })?.idCardType).toBe('PhilippinesUMID');
+    expect(tencentEkycConfig(keys)).toBeNull();
+    expect(tencentEkycConfig({ ...keys, EKYC_PROVIDER: 'simulated' })).toBeNull();
+  });
+  it('needs both credentials and defaults the region and ID document', () => {
+    expect(tencentEkycConfig({ EKYC_PROVIDER: 'tencent', TENCENT_SECRET_ID: 'x' })).toBeNull();
+    expect(tencentEkycConfig({ ...keys, EKYC_PROVIDER: 'Tencent' })).toMatchObject({ region: 'ap-singapore', idCardType: 'InternationalIDPassport' });
+    expect(tencentEkycConfig({ ...keys, EKYC_PROVIDER: 'tencent', TENCENT_EKYC_ID_CARD_TYPE: 'PhilippinesUMID' })?.idCardType).toBe('PhilippinesUMID');
   });
 });
 

@@ -3,7 +3,7 @@ export type Status =
   | 'APPROVED' | 'DECLINED' | 'OFFER_ACCEPTED' | 'COMMITTEE_REVIEW' | 'BOOKING_PENDING' | 'BOOKED' | 'DISBURSED' | 'WITHDRAWN';
 
 export interface Applicant { id: string; fullName: string; dateOfBirth: string; monthlyIncomeCentavos: string; employer: string; employmentMonths: number }
-export interface Product { id: string; code: string; name: string; minAmountCentavos: string; maxAmountCentavos: string; minTenorMonths: number; maxTenorMonths: number; annualRateBps: number; autoApproveLimitCentavos: string }
+export interface Product { id: string; code: string; name: string; minAmountCentavos: string; maxAmountCentavos: string; minTenorMonths: number; maxTenorMonths: number; annualRateBps: number; autoApproveLimitCentavos: string; secured: boolean }
 export interface Application { channel: 'STAFF' | 'BRANCH' | 'INTAKE'; rulesetVersion: string; verifiedIncomeCentavos: string | null; referredAt: string | null; consentVersion: string | null; consentGivenAt: string | null; id: string; reference: string; applicant: Applicant; product: Product; amountCentavos: string; tenorMonths: number; purpose: string; status: Status; createdAt: string; updatedAt: string }
 export interface Decision {
   id: string; rulesetVersion: string; scorecardVersion: string; inputs: Record<string, unknown>;
@@ -48,6 +48,6 @@ export function slaState(referredAt: string | null, status: Status, now = Date.n
   return { breached: left < 0, warn: left >= 0 && left < 4 * 3_600_000, label: left < 0 ? `SLA breached by ${h}h ${m}m` : `${h}h ${m}m left` };
 }
 
-export interface RulesetParams { version: string; ageMin: number; ageMax: number; dtiCapBps: number; thinFileTradelines: number; approveFrom: number; referFrom: number; incomeMismatchBps: number }
+export interface RulesetParams { version: string; ageMin: number; ageMax: number; dtiCapBps: number; thinFileTradelines: number; approveFrom: number; referFrom: number; incomeMismatchBps: number; ltvCapBps?: number }
 export interface Ruleset { id: string; version: string; params: RulesetParams; status: 'DRAFT' | 'PENDING_APPROVAL' | 'SHADOW' | 'LIVE' | 'RETIRED' | 'REJECTED'; notes: string; testReport: { total: number; changed: number; unchanged: number; transitions: Record<string, number>; samples: Array<{ reference: string; from: string; to: string }> } | null; createdBy: Person | null; approvedBy: Person | null; approvedAt: string | null; createdAt: string }
 export interface ConfigEvent { id: string; action: string; actorLabel: string; payload: Record<string, unknown>; createdAt: string }

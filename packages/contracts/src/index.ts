@@ -110,3 +110,16 @@ export type ApplicationStatus =
   | 'RECOMMENDED' | 'ESCALATED' | 'APPROVED' | 'DECLINED' | 'OFFER_ACCEPTED'
   | 'COMMITTEE_REVIEW' // reserved for the F5 track
   | 'BOOKING_PENDING' | 'BOOKED' | 'DISBURSED' | 'WITHDRAWN';
+
+/** Property appraisal for secured loans (PRD F5, COL). */
+export interface AppraisalRequest { applicationId: string; titleNumber: string; address: string }
+export interface AppraisalResult {
+  appraisedValueCentavos: string;
+  appraisedAt: string;          // ISO
+  reference: string;
+  source: 'SIMULATED_APPRAISAL';
+}
+export interface AppraisalPort {
+  appraise(req: AppraisalRequest): Promise<AppraisalResult>;
+}
+export const APPRAISAL_PORT = Symbol('APPRAISAL_PORT');

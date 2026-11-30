@@ -12,11 +12,12 @@ export type EditableParams = Omit<RulesetParams, 'version'>;
 export function validateParams(p: EditableParams) {
   const e: string[] = [];
   const int = (k: keyof EditableParams, min: number, max: number) => {
-    const v = p[k];
+    const v = p[k] ?? Number.NaN;
     if (!Number.isInteger(v) || v < min || v > max) e.push(`${k} must be a whole number from ${min} to ${max}`);
   };
   int('ageMin', 18, 70); int('ageMax', 21, 80); int('dtiCapBps', 1000, 8000); int('thinFileTradelines', 0, 20);
   int('approveFrom', 300, 900); int('referFrom', 300, 900); int('incomeMismatchBps', 100, 5000);
+  if (p.ltvCapBps !== undefined) int('ltvCapBps', 1000, 10000);
   if (p.ageMin >= p.ageMax) e.push('ageMin must be below ageMax');
   if (p.referFrom >= p.approveFrom) e.push('referFrom must be below approveFrom');
   if (e.length) throw new BadRequestException(e);

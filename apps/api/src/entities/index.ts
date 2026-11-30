@@ -49,6 +49,8 @@ export class LoanProduct {
   @Column() rulesetVersion!: string;
   /** Kill switch (PRD F8): when true, every new decision goes to manual review. */
   @Column({ default: false }) automationPaused!: boolean;
+  /** Secured by collateral (PRD F5): needs an appraisal, the LTV rule applies, and lien and insurance gate booking. */
+  @Column({ default: false }) secured!: boolean;
 }
 
 @Entity('applications')

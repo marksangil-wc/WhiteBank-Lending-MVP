@@ -7,6 +7,7 @@ import { RulesetsService } from './rulesets.service';
 class DraftDto {
   @IsInt() ageMin!: number; @IsInt() ageMax!: number; @IsInt() dtiCapBps!: number; @IsInt() thinFileTradelines!: number;
   @IsInt() approveFrom!: number; @IsInt() referFrom!: number; @IsInt() incomeMismatchBps!: number;
+  @IsOptional() @IsInt() ltvCapBps?: number;
   @IsOptional() @IsString() @MaxLength(1000) notes?: string;
 }
 class ApproveDto { @IsIn(['SHADOW', 'LIVE']) mode!: 'SHADOW' | 'LIVE' }

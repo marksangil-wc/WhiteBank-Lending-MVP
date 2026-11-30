@@ -11,6 +11,7 @@ import { validateForm } from '@/lib/validate-application';
 export default function NewApplication() {
   const router = useRouter();
   const [applicants, setApplicants] = useState<Applicant[]>([]);
+  const [products, setProducts] = useState<Product[]>([]);
   const [product, setProduct] = useState<Product>();
   const [f, setF] = useState({ applicantId: '', amount: '', tenor: '', purpose: '', consent: false });
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -19,7 +20,7 @@ export default function NewApplication() {
 
   useEffect(() => {
     api<Applicant[]>('/applicants').then(setApplicants).catch((e) => setServerError(e.message));
-    api<Product[]>('/products').then((p) => setProduct(p.find((x) => x.code === 'PL-STD') ?? p[0])).catch((e) => setServerError(e.message));
+    api<Product[]>('/products').then((p) => { setProducts(p); setProduct(p.find((x) => x.code === 'PL-STD') ?? p[0]); }).catch((e) => setServerError(e.message));
   }, []);
 
   async function save(submit: boolean) {
@@ -56,6 +57,15 @@ export default function NewApplication() {
         <Card title={product ? `${product.name} (${product.code})` : 'Loading product…'}
           aside={product && <span className="text-xs">{peso(product.minAmountCentavos)} – {peso(product.maxAmountCentavos)} · {product.minTenorMonths}–{product.maxTenorMonths} months · {(product.annualRateBps / 100).toFixed(2)}% p.a.</span>}>
           <form className="grid gap-4 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); save(true); }} noValidate>
+            {products.length > 1 && (
+              <div className="sm:col-span-2">
+                <label htmlFor="product" className="text-sm font-medium">Product<Required /></label>
+                <select id="product" className={inputCls} value={product?.id ?? ''} onChange={(e) => setProduct(products.find((x) => x.id === e.target.value))} required aria-required>
+                  {products.map((x) => <option key={x.id} value={x.id}>{x.name} ({x.code}){x.secured ? ' · secured' : ''}</option>)}
+                </select>
+                {product?.secured && <p className="mt-1 text-xs">Secured: save as a draft, register the collateral and order an appraisal on the case, then submit.</p>}
+              </div>
+            )}
             <div className="sm:col-span-2">
               <label htmlFor="applicant" className="text-sm font-medium">Applicant<Required /></label>
               <select id="applicant" className={inputCls} {...field('applicantId')}>

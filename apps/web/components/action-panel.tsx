@@ -1,0 +1,148 @@
+'use client';
+import { useState } from 'react';
+import { api, ApiError } from '@/lib/api';
+import { peso, pesosToCentavos } from '@/lib/money';
+import type { SessionUser } from '@/lib/session';
+import { OVERRIDE_REASONS, type CaseDetail } from '@/lib/types';
+import { Alert, Button, Card, ConfirmDialog, inputCls, Required } from './ui';
+
+type Pending = { title: string; body: React.ReactNode; label: string; run: () => Promise<unknown> } | null;
+
+export function ActionPanel({ detail, user, onChange }: { detail: CaseDetail; user: SessionUser; onChange: () => void }) {
+  const { application: a, decisions, recommendations } = detail;
+  const [pending, setPending] = useState<Pending>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<{ msg: string; code?: string } | null>(null);
+
+  async function run() {
+    if (!pending) return;
+    setBusy(true); setError(null);
+    try { await pending.run(); setPending(null); onChange(); }
+    catch (e) { setPending(null); setError({ msg: (e as Error).message, code: e instanceof ApiError ? e.code : undefined }); }
+    finally { setBusy(false); }
+  }
+  const post = (path: string, body?: object) => api(`/applications/${a.id}/${path}`, { method: 'POST', body: body ? JSON.stringify(body) : undefined });
+
+  let content: React.ReactNode = null;
+  if (user.role === 'LOAN_OFFICER' && a.status === 'DRAFT') {
+    content = <Button variant="primary" onClick={() => setPending({ title: 'Submit for decision?', body: 'The bureau and sanctions checks run and the decision engine decides. The application cannot be edited afterwards.', label: 'Submit', run: () => post('submit') })}>Submit for decision</Button>;
+  } else if (user.role === 'LOAN_OFFICER' && (a.status === 'REFERRED' || a.status === 'AUTO_DECLINED')) {
+    content = <RecommendForm autoDeclined={a.status === 'AUTO_DECLINED'} productLimits={a.product} onSubmit={(body, summary) => setPending({ title: 'Send recommendation?', body: summary, label: 'Send to approver', run: () => post('recommend', body) })} />;
+  } else if (user.role === 'APPROVER' && (a.status === 'RECOMMENDED' || a.status === 'ESCALATED')) {
+    const rec = recommendations[0];
+    const amount = rec?.action === 'COUNTER_OFFER' ? rec.counterAmountCentavos! : a.amountCentavos;
+    const tenor = rec?.action === 'COUNTER_OFFER' ? rec.counterTenorMonths! : a.tenorMonths;
+    const over = user.authorityLimitCentavos !== null && BigInt(amount) > BigInt(user.authorityLimitCentavos);
+    content = <DecideForm amount={amount} tenor={tenor} limit={user.authorityLimitCentavos} overLimit={over} canEscalate={a.status === 'RECOMMENDED'} recDecline={rec?.action === 'DECLINE'}
+      onDecide={(body) => setPending({
+        title: body.decision === 'APPROVE' ? `Approve ${peso(amount)}?` : 'Decline this application?',
+        body: body.decision === 'APPROVE' ? <>You approve <b>{peso(amount)}</b> over <b>{tenor} months</b>. This is recorded under your name.</> : 'The application is declined and the case closes.',
+        label: body.decision === 'APPROVE' ? 'Approve' : 'Decline', run: () => post('decide', body),
+      })}
+      onEscalate={(note) => setPending({ title: 'Escalate to a higher approver?', body: `${peso(amount)} is above your authority. A higher approver must decide.`, label: 'Escalate', run: () => post('escalate', { note }) })} />;
+  }
+
+  if (!content && !error) return null;
+  return (
+    <Card title="Your action">
+      <div className="grid gap-3">
+        {error && <Alert>{error.code === 'AUTHORITY_EXCEEDED' ? <><b>Above your authority.</b> {error.msg}</> : error.msg}</Alert>}
+        {content}
+        {decisions[0]?.outcome === 'AUTO_DECLINE' && user.role === 'LOAN_OFFICER' && a.status === 'AUTO_DECLINED' && (
+          <p className="text-xs">Sanctions and age declines cannot be overridden; the server will refuse them.</p>
+        )}
+      </div>
+      <ConfirmDialog open={!!pending} title={pending?.title ?? ''} body={pending?.body} confirmLabel={pending?.label ?? ''} onConfirm={run} onCancel={() => setPending(null)} busy={busy} />
+    </Card>
+  );
+}
+
+function RecommendForm({ autoDeclined, productLimits: p, onSubmit }: {
+  autoDeclined: boolean; productLimits: CaseDetail['application']['product'];
+  onSubmit: (body: object, summary: React.ReactNode) => void;
+}) {
+  const [action, setAction] = useState<'APPROVE' | 'DECLINE' | 'COUNTER_OFFER'>('APPROVE');
+  const [amount, setAmount] = useState(''); const [tenor, setTenor] = useState('');
+  const [reason, setReason] = useState(''); const [note, setNote] = useState('');
+  const [err, setErr] = useState<string | null>(null);
+  const needsReason = autoDeclined && action !== 'DECLINE';
+
+  function submit(e: React.FormEvent) {
+    e.preventDefault(); setErr(null);
+    const body: Record<string, unknown> = { action, note: note || undefined };
+    if (action === 'COUNTER_OFFER') {
+      const c = pesosToCentavos(amount); const t = Number(tenor);
+      if (!c || !Number.isInteger(t) || t <= 0) return setErr('Enter a counter-offer amount and whole months');
+      body.counterAmountCentavos = c; body.counterTenorMonths = t;
+    }
+    if (needsReason && !reason) return setErr('Choose an override reason: this goes against the automated decline');
+    if (reason === 'OTHER' && !note.trim()) return setErr('Add a note for reason "Other"');
+    if (reason) body.overrideReasonCode = reason;
+    onSubmit(body, <>Recommend <b>{action.replace('_', ' ').toLowerCase()}</b>{action === 'COUNTER_OFFER' && <> of <b>{peso(body.counterAmountCentavos as string)}</b> over <b>{tenor} months</b></>}{reason && <> with override reason <b>{reason}</b></>}. An approver decides next.</>);
+  }
+
+  return (
+    <form className="grid gap-3" onSubmit={submit} noValidate>
+      <fieldset>
+        <legend className="text-sm font-medium">Recommendation<Required /></legend>
+        <div className="mt-1 flex flex-wrap gap-3 text-sm">
+          {(['APPROVE', 'COUNTER_OFFER', 'DECLINE'] as const).map((x) => (
+            <label key={x} className="flex items-center gap-1"><input type="radio" name="action" checked={action === x} onChange={() => setAction(x)} required /> {x === 'COUNTER_OFFER' ? 'Counter-offer' : x[0] + x.slice(1).toLowerCase()}</label>
+          ))}
+        </div>
+      </fieldset>
+      {action === 'COUNTER_OFFER' && (
+        <div className="grid grid-cols-2 gap-2">
+          <div><label htmlFor="c-amt" className="text-sm font-medium">Amount (₱)<Required /></label><input id="c-amt" className={inputCls} value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" required placeholder="120,000" /></div>
+          <div><label htmlFor="c-ten" className="text-sm font-medium">Months<Required /></label><input id="c-ten" className={inputCls} value={tenor} onChange={(e) => setTenor(e.target.value)} inputMode="numeric" required placeholder="36" /></div>
+          <p className="col-span-2 text-xs">Product limits {peso(p.minAmountCentavos)} – {peso(p.maxAmountCentavos)}, {p.minTenorMonths}–{p.maxTenorMonths} months.</p>
+        </div>
+      )}
+      <div>
+        <label htmlFor="o-reason" className="text-sm font-medium">Override reason{needsReason && <Required />}</label>
+        <select id="o-reason" className={inputCls} value={reason} onChange={(e) => setReason(e.target.value)} required={needsReason} aria-required={needsReason}>
+          <option value="">{needsReason ? 'Required: choose a reason…' : 'Not an override'}</option>
+          {Object.entries(OVERRIDE_REASONS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+        </select>
+      </div>
+      <div>
+        <label htmlFor="r-note" className="text-sm font-medium">Note{reason === 'OTHER' && <Required />}</label>
+        <textarea id="r-note" className={inputCls} rows={2} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} required={reason === 'OTHER'} />
+      </div>
+      {err && <Alert>{err}</Alert>}
+      <Button type="submit" variant="primary">Review and send</Button>
+    </form>
+  );
+}
+
+function DecideForm({ amount, tenor, limit, overLimit, canEscalate, recDecline, onDecide, onEscalate }: {
+  amount: string; tenor: number; limit: string | null; overLimit: boolean; canEscalate: boolean; recDecline: boolean;
+  onDecide: (b: { decision: 'APPROVE' | 'DECLINE'; overrideReasonCode?: string; note?: string }) => void; onEscalate: (note?: string) => void;
+}) {
+  const [reason, setReason] = useState(''); const [note, setNote] = useState(''); const [err, setErr] = useState<string | null>(null);
+  return (
+    <div className="grid gap-3 text-sm">
+      <p>Approving <b className="text-ink-800">{peso(amount)}</b> over <b className="text-ink-800">{tenor} months</b>. Your authority: <b className="text-ink-800">{peso(limit)}</b>.</p>
+      {overLimit && <Alert tone="warn">This is above your authority. You can decline or escalate it; the server blocks an approval.</Alert>}
+      {recDecline && (
+        <div>
+          <label htmlFor="a-reason" className="text-sm font-medium">Override reason (to approve against a decline recommendation)<Required /></label>
+          <select id="a-reason" className={inputCls} value={reason} onChange={(e) => setReason(e.target.value)} required aria-required>
+            <option value="">Choose a reason…</option>
+            {Object.entries(OVERRIDE_REASONS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+          </select>
+        </div>
+      )}
+      <div><label htmlFor="a-note" className="text-sm font-medium">Note{reason === 'OTHER' && <Required />}</label><textarea id="a-note" rows={2} className={inputCls} value={note} onChange={(e) => setNote(e.target.value)} /></div>
+      {err && <Alert>{err}</Alert>}
+      <div className="flex flex-wrap gap-2">
+        <Button variant="primary" onClick={() => {
+          if (recDecline && !reason) return setErr('Choose an override reason to approve against the recommendation');
+          setErr(null); onDecide({ decision: 'APPROVE', overrideReasonCode: reason || undefined, note: note || undefined });
+        }}>Approve</Button>
+        <Button variant="danger" onClick={() => onDecide({ decision: 'DECLINE', note: note || undefined })}>Decline</Button>
+        {canEscalate && overLimit && <Button onClick={() => onEscalate(note || undefined)}>Escalate</Button>}
+      </div>
+    </div>
+  );
+}

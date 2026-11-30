@@ -48,6 +48,10 @@ describe('Booking and disbursement API (integration)', () => {
     expect(d.body.application.status).toBe('DISBURSED');
     expect(d.body.disbursement.amountCentavos).toBe(PHP(150_000));
 
+    const la = await http().get(`/applications/${id}/loan-account`).set(as(officer)).expect(200);
+    expect(la.body.schedule).toHaveLength(24);
+    expect(la.body.disbursement.reference).toBe(d.body.disbursement.reference);
+
     const rec = await http().get(`/applications/${id}/reconciliation`).set(as(ops)).expect(200);
     expect(rec.body.allOk).toBe(true);
     expect(rec.body.checks.length).toBeGreaterThanOrEqual(8);
@@ -88,6 +92,10 @@ describe('Booking and disbursement API (integration)', () => {
         .send({ applicantId: a.id, productId: p.id, amountCentavos: PHP(200_000), tenorMonths: 36, purpose: 'x' }).expect(201);
       await http().post(`/applications/${body.id}/submit`).set(as(officer)).expect(201);
       await http().post(`/applications/${body.id}/booking/prepare`).set(as(ops)).expect(404);
+    });
+    it('a case with no loan account returns 404 for its loan account', async () => {
+      const id = await prepared();
+      await http().get(`/applications/${id}/loan-account`).set(as(ops)).expect(404);
     });
     it('confirming before preparing is refused', async () => {
       const id = await autoApproved();

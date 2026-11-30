@@ -1,5 +1,5 @@
 import {
-  BadGatewayException, BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, ServiceUnavailableException,
+  BadGatewayException, BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException, ServiceUnavailableException,
 } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, EntityManager } from 'typeorm';
@@ -141,6 +141,18 @@ export class BookingService {
       }
       throw e;
     }
+  }
+
+  /** Loan account, schedule and disbursement for a booked case (any role that can see the case). */
+  async loanAccount(id: string, user: AuthUser) {
+    await this.apps.getVisible(id, user);
+    const account = await this.ds.getRepository(LoanAccount).findOne({ where: { applicationId: id } });
+    if (!account) throw new NotFoundException('This case has no loan account yet');
+    const [schedule, disbursement] = await Promise.all([
+      this.ds.getRepository(ScheduleLine).find({ where: { loanAccount: { id: account.id } }, order: { seq: 'ASC' } }),
+      this.ds.getRepository(Disbursement).findOne({ where: { loanAccountId: account.id } }),
+    ]);
+    return { loanAccount: account, schedule, disbursement };
   }
 
   /** Cross-checks that case status, decision, approval, loan account, schedule and disbursement agree. */

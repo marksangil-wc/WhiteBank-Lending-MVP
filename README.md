@@ -4,6 +4,10 @@ A personal loan, from application to booking: automated decision, referral revie
 
 > Bureau, KYC/AML, core banking and disbursement are **simulated** inside this repo (`apps/api/src/simulators`), each behind a port in `packages/contracts`. No real provider is called. All data is synthetic.
 
+## Docs
+- [Product and technical design notes](docs/design-notes.md): scope, journey, diagrams, security boundaries, decisions, limitations
+- [AI-assisted development evidence](docs/ai-evidence.md)
+
 ## Stack
 NestJS 11 + TypeORM + PostgreSQL (`apps/api`), Next.js 16 + React 19 + Tailwind 4 (`apps/web`), pnpm + Turborepo.
 

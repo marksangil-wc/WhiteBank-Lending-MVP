@@ -1,78 +1,248 @@
-# Design notes (working draft)
+# WhiteBank Lending MVP — Product and Technical Design Notes
 
-Running list of decisions and assumptions. It becomes the 4–6 page Product and Technical Design Notes.
+One personal loan, from application to disbursement, built so the bank can trust its decisions:
+enforced roles, reproducible decisions, exact money and no duplicate bookings.
+Repository: `marksangil-wc/WhiteBank-Lending-MVP`. All external services are **simulated** and all data is synthetic.
 
-## Assumptions
-- **A1. Override definition.** An override is a human going against the automated outcome:
-  recommending APPROVE or COUNTER_OFFER on an AUTO_DECLINED case, or an approver approving against a
-  DECLINE recommendation. Both need an override reason code (and a note for `OTHER`). A REFERRED case has
-  no automated answer, so any recommendation on it is not an override.
-- **A2. Hard policy declines are final.** Sanctions matches and age outside 21–65 cannot be overridden
-  (returns 422). Other declines (DTI, default, low score) can be, with a reason, and always go to an approver.
-- **A3. Authority limits.** The limit applies to the amount being approved: the counter-offer amount
-  if there is one, otherwise the requested amount. Declining needs no limit. An approver above their limit
-  gets `403 AUTHORITY_EXCEEDED` and may escalate; only an approver whose limit covers the amount can approve
-  an escalated case. Seeded limits: Ana ₱150,000, Sam ₱500,000.
-- **A4. Maker-checker for approvals.** The user who prepared the recommendation cannot decide it.
-  The role split already prevents this; the backend also checks user ids in case roles change.
-- **A5. Bureau or AML outage** sends the case to manual review (REFERRED, reason `BUREAU_UNAVAILABLE` /
-  `AML_UNAVAILABLE`), never an automatic decline. A hard policy knockout still declines.
-- **A6. Two-person booking.** One operations user prepares the booking (fixes the approved terms, first
-  due date and payout account); a different operations user confirms it, which books in the core.
-  Disbursement needs one operations user, because the amount and payout account were fixed and checked at booking.
-- **A7. Booked terms.** An auto-approved loan books the requested amount and tenor. A referred loan books the
-  terms on its latest approval (the counter-offer if there was one). No fees; disbursed amount = principal.
-- **A8. Repayment dates.** First due date is one month after the prepare date; due days are capped at 28.
+---
 
-## Where each rule is enforced
-| Rule | Enforced in | Tested in |
-|---|---|---|
-| Role per endpoint | `AuthGuard` + `@Roles` | `auth.guard.spec.ts`, `*.int.spec.ts` |
-| Case visibility by role (404) | `ApplicationsService.getVisible` | `applications.int.spec.ts` |
-| Allowed status changes | `state-machine.ts` → `WorkflowService.transition` | all integration suites |
-| Override reasons, hard declines | `review-rules.ts` | `review-rules.spec.ts`, `review.int.spec.ts` |
-| Authority limit, escalation | `review-rules.ts`, `ReviewService` | same |
-| Maker-checker (approval) | `review-rules.ts` | `review-rules.spec.ts` |
-| One decision / one approval per case | row lock (`SELECT … FOR UPDATE`) + status re-check | concurrent tests in both suites |
-| Two-person booking | `BookingService.confirm` | `booking.int.spec.ts` |
-| One loan account / one payout | idempotency key + unique constraints + row lock | `booking.int.spec.ts` |
-| Schedule reconciles | `amortization.ts`, `assertScheduleReconciles` | `amortization.spec.ts`, `schedule-check.spec.ts` |
+## 1. Problem and scope
 
-## Money
-Integer centavos in `bigint` columns, strings in JSON; `decimal.js` (40 digits) for intermediate math.
-- Monthly rate r = annual rate (bps) / 10000 / 12, unrounded.
-- Instalment = P·r / (1 − (1+r)^−n), rounded half-up to the centavo.
-- Each month: interest = balance·r rounded half-up; principal = instalment − interest.
-- Final month: principal = remaining balance, so it absorbs all rounding.
-- Result: Σ principal = P exactly and Σ total = P + Σ interest exactly. The core computes the schedule
-  (PRD P2); Lending re-checks it reconciles before recording the booking (502 if not).
-- Example: ₱150,000 at 24% p.a. over 24 months → instalment ₱7,930.66 (exact value 7,930.6646).
+**Problem.** WhiteBank wants a working slice before committing to the full Lending build (PRD v0.1). Its
+main question is whether the platform can be trusted with real lending decisions, not how many features it has.
 
-## Duplicate protection (booking and disbursement)
-1. The client sends an `Idempotency-Key` header (required) on confirm and disburse; the UI creates one key
-   per attempt and reuses it on retry.
-2. If a loan account already exists for the case: same key → return the stored result (`replayed: true`);
-   different key → `409 ALREADY_BOOKED`. Same for disbursements (`409 ALREADY_DISBURSED`).
-3. The simulated core and payment rail are idempotent by key, so a retry after a lost response
-   (simulated `timeout`) gets the same core loan / payment instead of a second one.
-4. The write runs under a row lock with a status re-check, and the database enforces uniqueness on
-   `loan_accounts.applicationId`, `loan_accounts.bookingIdempotencyKey`, `disbursements.loanAccountId` and
-   `disbursements.idempotencyKey`. A concurrent loser gets the winner's result (same key) or 409.
-5. `GET /applications/:id/reconciliation` checks that status, decision, approval, loan account, schedule and
-   disbursement agree.
+**Users in this release.**
 
-## Failure handling
-| Failure | Result |
+| Role | Needs |
 |---|---|
-| Bureau / AML outage at submit | Case REFERRED with `BUREAU_UNAVAILABLE` / `AML_UNAVAILABLE` |
-| Core outage at confirm | 503 `CORE_UNAVAILABLE`, nothing booked, case stays BOOKING_PENDING, `BOOKING_FAILED` logged; retry books it |
-| Core timeout (booked, response lost) | 503; retry with the same key records the same core loan |
-| Payment timeout | 503 `DISBURSEMENT_UNAVAILABLE`; retry with the same key pays out once |
-Failures are toggled per provider at `PUT /simulation` (`ok` / `outage` / `timeout`).
+| Loan officer | Capture an application without losing it; review referred cases; recommend with a reason |
+| Approver | Decide within their authority, escalate above it |
+| Loan operations | Book and pay out exactly once, with a second person checking |
+| Credit risk / compliance (readers) | Every decision explainable and reproducible; full history of who did what |
 
-## Concurrency limitation
-Row locks serialise actions on one case within one PostgreSQL database. Provider calls happen outside the
-lock, so a case may be screened twice if submitted twice at once; only one decision is stored. Idempotency
-holds as long as the client reuses its key; a client that sends a new key on every retry is refused once the
-first attempt has been recorded, but a new key sent while the core is still unreachable relies on the core's
-one-loan-per-application rule.
+**Scope (in).** Seeded personal loan product (₱20k–₱500k, 6–36 months, 24% p.a.); application capture and
+validation; policy rules → scorecard → bands with reason codes and a stored decision record; referral review,
+counter-offer and overrides; authority limits and escalation; two-person booking into a simulated core with an
+exact schedule; idempotent disbursement; case history; failure handling for bureau, AML, core and payments.
+
+**Success criteria.** F1 and F2 run end to end in the UI; every role boundary, authority limit and maker-checker
+rule holds when the UI is bypassed (tested against the API); any decision can be reproduced from its record;
+the schedule sums exactly to principal + interest; repeated or concurrent booking never creates a second
+loan; a provider outage never declines or double-books a loan.
+
+**Deferred from the PRD (explicitly).** Borrower app and self-service (SS), e-signature and offer acceptance,
+documents and OCR (DOC, INT-008), collateral and secured loans (COL), collections (CLX), reporting (RPT),
+notifications (NTF), product configurator UI and versioned maker-checker config (PC, P1), multi-tenancy,
+real SSO/MFA, AI/ML scoring beyond a points scorecard (AIS), champion/challenger, staged disbursement,
+withdrawal and expiry (WF-012, the statuses exist but no endpoint), a separate KYC check (only sanctions screening).
+
+**Assumptions** (where the brief is silent):
+
+| # | Assumption |
+|---|---|
+| A1 | An **override** is a human going against an automated outcome: recommending approve or counter-offer on an auto-declined case, or an approver approving against a decline recommendation. Both need a reason code (and a note for `OTHER`). A referred case has no automated answer, so recommending on it is not an override. |
+| A2 | **Hard policy declines are final**: a sanctions match or age outside 21–65 cannot be overridden (422). Other declines (DTI, default, score) can be, with a reason, and always go to an approver. |
+| A3 | **Authority** applies to the amount being approved: the counter-offer if any, else the requested amount. Declining needs no limit. Seeded limits: Ana ₱150k, Sam ₱500k. |
+| A4 | **Two-person booking**: one operations user prepares (fixes terms, first due date, payout account), another confirms. Disbursement needs one operations user because amount and account were fixed and checked at booking. |
+| A5 | **A provider outage at submit refers the case** (`BUREAU_UNAVAILABLE` / `AML_UNAVAILABLE`); it never auto-declines. |
+| A6 | **Booked terms**: auto-approved → requested amount and tenor; referred → latest approval's terms. No fees; disbursed amount = principal. First due date one month after prepare; due day capped at 28. |
+| A7 | **Demo sign-in** (pick a seeded user, no password) is acceptable for a challenge MVP; the PRD reuses WhiteBank backoffice SSO in production. |
+
+---
+
+## 2. Representative journey: a referred loan (F2)
+
+Joel Reyes, freelancer, ₱45,000/month income, thin bureau file (1 tradeline), asks for ₱200,000 over 36 months.
+
+| Step | Actor | What happens | Acceptance criteria (each is an automated test) |
+|---|---|---|---|
+| 1 | Loan officer (Lea) | Creates and submits the application | Out-of-limit amount/tenor or a missing field → 400 with a readable message; saved case survives refresh |
+| 2 | System | Sanctions screen + bureau pull (simulated), rules, scorecard | Outcome REFERRED; score 625 (grade D); reasons `THIN_FILE`, `SCORE_IN_REFER_BAND`; decision record stores inputs + `ruleset-v1`/`scorecard-v1`; reproduce returns the same outcome |
+| 3 | Loan officer | Recommends a counter-offer of ₱120,000 / 36 months with a note | Counter-offer outside product limits → 400; an approver cannot recommend (403) |
+| 4 | Approver (Ana, ₱150k) | Approves the counter-offer | Officer cannot approve (403); the preparer cannot decide their own recommendation; at ₱200k Ana gets `403 AUTHORITY_EXCEEDED` and can only escalate to Sam |
+| 5 | Ops (Oscar) | Prepares the booking | Only approved cases; approver/officer get 403 |
+| 6 | Ops (Olive) | Confirms → loan booked in the simulated core | Oscar cannot confirm his own booking (403); loan principal ₱120,000 (approved, not requested); 36 schedule lines summing exactly to principal + interest |
+| 7 | Ops | Disburses | Exactly one payout; a repeat returns the original; reconciliation shows all checks passing; history lists every step with actor and time |
+
+---
+
+## 3. System view
+
+```mermaid
+flowchart LR
+  subgraph Browser
+    W[Next.js staff console<br/>queue · forms · case page]
+  end
+  subgraph API[NestJS API]
+    G[AuthGuard + @Roles<br/>ValidationPipe]
+    A[Applications]
+    R[Review]
+    B[Booking]
+    WF[WorkflowService<br/>state machine + activity log]
+    D[Decision engine<br/>pure, versioned]
+    M[Money: amortization<br/>integer centavos]
+  end
+  subgraph Ports[packages/contracts ports]
+    P1[BureauPort]
+    P2[KycAmlPort]
+    P3[CoreBankingPort]
+    P4[DisbursementPort]
+  end
+  subgraph Sim[Simulated providers — swap for real adapters]
+    S1[Bureau fixtures]
+    S2[AML fixtures]
+    S3[Core banking<br/>idempotent by key]
+    S4[Payment rail<br/>idempotent by key]
+    SC[SimulationControl<br/>ok / outage / timeout]
+  end
+  DB[(PostgreSQL<br/>cases · decisions · loans · history)]
+  W -- REST + JWT --> G --> A & R & B
+  A --> D & WF
+  R --> WF
+  B --> WF & M
+  A --> P1 & P2
+  B --> P3 & P4
+  P1 --> S1
+  P2 --> S2
+  P3 --> S3
+  P4 --> S4
+  SC -.-> S1 & S2 & S3 & S4
+  A & R & B & WF --> DB
+  S3 -. own tables .-> DB
+```
+
+The decision engine and money code are pure functions with no I/O, so they are unit-tested directly.
+Each provider sits behind an interface in `packages/contracts`; workflow and decision code import only the
+interface, so replacing a simulator with a real provider changes one Nest provider binding. The simulators
+keep their own tables (`sim_core_loans`, `sim_disbursements`) that Lending never reads.
+
+---
+
+## 4. Application lifecycle and data model
+
+```mermaid
+stateDiagram-v2
+  [*] --> DRAFT: officer creates
+  DRAFT --> SUBMITTED: officer submits
+  SUBMITTED --> AUTO_APPROVED: system (band ≥ 700, no triggers)
+  SUBMITTED --> REFERRED: system (600–699, thin file, above auto limit, provider outage)
+  SUBMITTED --> AUTO_DECLINED: system (knockout or < 600)
+  REFERRED --> RECOMMENDED: officer
+  AUTO_DECLINED --> RECOMMENDED: officer override (reason required, not for sanctions/age)
+  RECOMMENDED --> APPROVED: approver within authority
+  RECOMMENDED --> DECLINED: approver
+  RECOMMENDED --> ESCALATED: approver above authority
+  ESCALATED --> APPROVED: higher approver
+  ESCALATED --> DECLINED: higher approver
+  AUTO_APPROVED --> BOOKING_PENDING: ops prepares
+  APPROVED --> BOOKING_PENDING: ops prepares
+  BOOKING_PENDING --> BOOKED: second ops user confirms (core books)
+  BOOKED --> DISBURSED: ops disburses
+```
+
+Every arrow is one row in `TRANSITIONS` (`state-machine.ts`) naming the roles allowed to take it. All status
+changes go through `WorkflowService.transition()`, which rejects anything else (403 wrong role, 409 wrong
+state) and writes an `ActivityEvent` with actor, from, to, time and payload in the same transaction.
+
+**Records created along the way.**
+
+| Record | Created when | Key facts |
+|---|---|---|
+| `applications` | create | status, `version` column, amounts in centavos |
+| `decision_records` | submit | immutable; inputs (incl. bureau/AML snapshot and as-of date), versions, rule results, score, outcome, reason codes |
+| `recommendations` / `approvals` | review | preparer and decider, override code, approved terms |
+| `booking_requests` | prepare | approved terms, first due date, payout account, preparer (one per case) |
+| `loan_accounts` + `schedule_lines` | confirm | unique on `applicationId` and `bookingIdempotencyKey`; schedule copied from the core |
+| `disbursements` | disburse | unique on `loanAccountId` and `idempotencyKey` |
+| `activity_events` | every change | the case history |
+
+---
+
+## 5. Security boundaries
+
+| Control | Where it is enforced | Test |
+|---|---|---|
+| Signed-in user | Global `AuthGuard` (JWT); every route except sign-in and health | `auth.guard.spec.ts`, 401 tests |
+| Role per action | `@Roles(...)` on each route; plus the role list on each state transition | 403 tests for every role/action pair in the F2 path |
+| Case visibility | `ApplicationsService.getVisible`: status set per role; out-of-role cases return **404** so their existence is not leaked | `applications.int.spec.ts` |
+| Maker-checker: approval | `assertMakerChecker(preparedBy, decider)` in `ReviewService.decide` | `review-rules.spec.ts` |
+| Maker-checker: booking | `BookingService.confirm` refuses the preparer | `booking.int.spec.ts` |
+| Authority limit | `assertWithinAuthority` reads the approver's limit from the DB, not the token | at-limit passes, +1 centavo fails; ₱200k blocked for Ana |
+| Escalation | only above your own limit; only a covering approver can approve | `review.int.spec.ts` |
+| Overrides | `review-rules.ts`: reason required; sanctions/age never | unit + integration |
+| Input | `ValidationPipe` (whitelist, forbid unknown fields); centavos as digit strings; product limits re-checked server-side | 400 tests |
+| Concurrency | `SELECT … FOR UPDATE` on the case row + status re-check + unique constraints | concurrent submit, approve, confirm tests |
+
+The UI hides actions a role cannot take, but nothing depends on that: every rule above holds against the raw API.
+
+---
+
+## 6. Three technical decisions
+
+**D1. Money as integer centavos (`bigint`), not `numeric` or JS numbers.**
+*Alternatives:* PostgreSQL `numeric(18,2)` with a decimal library end to end; JS `number`.
+*Why:* integers cannot drift; sums and equality checks are exact, so "schedule total = principal + interest"
+is a simple equality. `decimal.js` (40 digits) is used only inside the instalment formula, then rounded half-up.
+JSON carries strings so no client turns them into floats. *Trade-off:* every display needs formatting and
+every input needs parsing (`pesosToCentavos` rejects anything with more than 2 decimals); interest rates
+must be whole basis points. *Risk:* a future product with sub-centavo rates or daily accrual. *Reconsider if*
+the core's API uses a decimal type, in which case store `numeric` and keep the same rounding rule.
+**Rounding rule:** instalment = P·r / (1 − (1+r)^−n) rounded half-up; each month's interest = balance·r rounded
+half-up; principal = instalment − interest; the last month takes the remaining balance. Example: ₱150,000 at
+24% over 24 months → ₱7,930.66 (exact 7,930.6646…).
+
+**D2. Duplicate protection = client idempotency key + idempotent providers + DB uniqueness + row lock.**
+*Alternatives:* status check only ("if BOOKED, refuse"); a distributed lock; an outbox with a background worker.
+*Why:* a status check alone fails on a lost response — the core booked, we didn't record it, and the retry books
+again. Each layer here covers a different failure: the **key** turns a retry into a replay; the **core and
+payment simulators are idempotent by key**, so a retry after a timeout gets the same loan; the **row lock** with a
+status re-check serialises concurrent requests; **unique constraints** are the last line if code is wrong.
+Concurrent losers get the winner's result (same key) or `409 ALREADY_BOOKED`. *Trade-off:* clients must keep
+their key until success (the UI stores one per case and action in `sessionStorage`). *Limitation:* holds within
+one database; a client that invents a new key on every retry while the core is unreachable relies on the core's
+one-loan-per-application rule. *Reconsider* for high volume or multiple services: an outbox and a booking
+worker that owns retries.
+
+**D3. Deterministic rules → points scorecard → bands, versioned, instead of an ML model.**
+*Alternatives:* an ML model (logistic regression or gradient boosting) behind the same interface; an external
+decision engine (PRD DEC-007).
+*Why:* the brief values consistent, explainable and reproducible decisions over predictive power, and there is
+no outcome data to train on (PRD AIS-003 cold start). The engine is a pure function `decide(inputs)`; policy
+knockouts run first and the score cannot override them; the record stores the exact inputs (including the
+bureau snapshot and the as-of date used for age) plus `ruleset-v1`/`scorecard-v1`, so `reproduce` re-runs it and
+compares. A provider outage is an input (`{unavailable}`), so it is reproducible too. *Trade-off:* a crude
+scorecard (bureau score ± tenure, DTI and file depth); thresholds are code constants, not configuration.
+*Risk:* changing a threshold without bumping the version would break reproducibility — `reproduce` refuses to
+compare across versions. *Reconsider* once there are outcomes: plug a model in behind the same function,
+in shadow mode first (PRD AIS-006).
+
+---
+
+## 7. Limitations and next steps
+
+**Known limitations**
+- Demo sign-in has no password or MFA; `PUT /simulation` is open to any signed-in user and its switches are
+  in memory (reset on restart, shared by all users). Both are demo controls, not production features.
+- Provider calls run outside the DB transaction: two simultaneous submits may screen twice (only one
+  decision is stored).
+- Thresholds, product and limits live in code and seed data; no configuration UI, versioning or maker-checker on config.
+- No withdrawal, expiry, notifications, documents, e-signature or offer acceptance.
+- Simulated providers are deterministic fixtures keyed by applicant; real providers will be slower, flakier and
+  return messier data.
+- Single tenant, no rate limiting, no field-level encryption of personal data.
+- Large overrides do not require a second approver (PRD §8).
+
+**Next most valuable steps**
+1. Real SSO/MFA via the WhiteBank backoffice module; restrict the simulation controls to non-production.
+2. Product and rule configuration with versions and maker-checker (PRD P1), so credit risk can change thresholds without a deploy.
+3. Booking outbox + worker that owns core retries and alerts on stuck `BOOKING_PENDING` cases.
+4. Offer acceptance and e-signature before booking; borrower notifications.
+5. Contract tests that run every simulator and real adapter against the same conformance suite (PRD IH-009).
+
+---
+
+## Appendix: how to verify
+
+- `pnpm test`: 94 API tests (unit + integration against a real embedded PostgreSQL) and 17 web tests.
+- Rule-to-test map: section 5. Demo script: `README.md`.
+- `GET /applications/:id/reconciliation` cross-checks status, decision, approval, loan account, schedule and payout.

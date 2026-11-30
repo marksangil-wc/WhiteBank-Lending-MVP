@@ -99,6 +99,14 @@ describe('F5 secured home loan through committee (integration)', () => {
   });
 
   describe('B3 credit committee', () => {
+    it('regression: a counter-offer above the LTV cap is refused; one within it is accepted', async () => {
+      const id = await appraised();
+      await http().post(`/applications/${id}/submit`).set(as(officer)).expect(201);
+      const r = await http().post(`/applications/${id}/recommend`).set(as(officer)).send({ action: 'COUNTER_OFFER', counterAmountCentavos: PHP(10_000_000), counterTenorMonths: 240 }).expect(409);
+      expect(r.body.error).toBe('LTV_ABOVE_CAP');
+      await http().post(`/applications/${id}/recommend`).set(as(officer)).send({ action: 'COUNTER_OFFER', counterAmountCentavos: PHP(4_400_000), counterTenorMonths: 240 }).expect(201); // 78.6%
+    });
+
     it('a single approver cannot approve ₱4.5M; refer moves it to COMMITTEE_REVIEW', async () => {
       const id = await recommended();
       const d = await http().post(`/applications/${id}/decide`).set(as(sam)).send({ decision: 'APPROVE' }).expect(403);

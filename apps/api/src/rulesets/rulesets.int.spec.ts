@@ -155,6 +155,21 @@ describe('Rule change with maker-checker, shadow mode and kill switch — PRD F8
     }
   });
 
+  it('regression: a draft that leaves out the LTV cap inherits the live one', async () => {
+    const d = await http().post('/rulesets').set(as(risk)).send(v1).expect(201);
+    expect(d.body.params.ltvCapBps).toBe(8000);
+    await http().post(`/rulesets/${d.body.id}/reject`).set(as(risk)).expect(201);
+  });
+
+  it('regression: the backfill migration adds the LTV cap to rulesets seeded before F5', async () => {
+    const { BackfillLtvCap1796040000000 } = await import('../db/migrations/1796040000000-BackfillLtvCap');
+    await h.ds.query(`UPDATE "rulesets" SET "params" = "params" - 'ltvCapBps' WHERE "status" = 'LIVE'`);
+    const qr = h.ds.createQueryRunner();
+    try { await new BackfillLtvCap1796040000000().up(qr); } finally { await qr.release(); }
+    const [row] = await h.ds.query(`SELECT "params" FROM "rulesets" WHERE "status" = 'LIVE'`);
+    expect(row.params.ltvCapBps).toBe(8000);
+  });
+
   it('rejects invalid thresholds and non-credit-risk users', async () => {
     await http().post('/rulesets').set(as(risk)).send({ ...v1, referFrom: 750 }).expect(400);
     await http().post('/rulesets').set(as(officer)).send(v1).expect(403);

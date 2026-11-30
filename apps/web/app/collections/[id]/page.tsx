@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Shell } from '@/components/shell';
-import { Alert, Button, Card, ConfirmDialog, inputCls, Required } from '@/components/ui';
+import { Alert, Button, Card, ConfirmDialog, inputCls, Required, useConfirm } from '@/components/ui';
 import { api, ApiError } from '@/lib/api';
 import { bps, BUCKET_STYLE, CASE_STATUS_LABEL, type CaseDetail, type Proposal, type SLine } from '@/lib/collections';
 import { peso, pesosToCentavos } from '@/lib/money';
@@ -279,9 +279,15 @@ function WriteOffPanel({ d, user, onChange }: { d: CaseDetail; user: SessionUser
 
   async function call(path: string, body: object, headers?: Record<string, string>) {
     setBusy(true); setMsg(null);
-    try { await api(`/collections/cases/${d.case.id}/${path}`, { method: 'POST', body: JSON.stringify(body), headers }); onChange(); return true; }
+    try {
+      const r = await api<{ replayed?: boolean; stale?: boolean; message?: string }>(`/collections/cases/${d.case.id}/${path}`, { method: 'POST', body: JSON.stringify(body), headers });
+      if (r?.stale && r.message) setMsg({ tone: 'error', text: r.message });
+      else if (r?.replayed) setMsg({ tone: 'ok', text: 'This request had already been recorded; nothing was added twice.' });
+      onChange(); return true;
+    }
     catch (err) { setMsg({ tone: 'error', text: errText(err) }); return false; } finally { setBusy(false); }
   }
+  const confirmWo = useConfirm();
   async function recovery(e: FormEvent) {
     e.preventDefault();
     const c = pesosToCentavos(amount);
@@ -293,6 +299,7 @@ function WriteOffPanel({ d, user, onChange }: { d: CaseDetail; user: SessionUser
 
   return (
     <Card title="Write-off">
+      {confirmWo.dialog}
       {msg && <div className="mb-2"><Alert tone={msg.tone}>{msg.text}</Alert></div>}
       {approved && (
         <div className="grid gap-2 text-sm">
@@ -312,7 +319,7 @@ function WriteOffPanel({ d, user, onChange }: { d: CaseDetail; user: SessionUser
         <div className="grid gap-2 text-sm">
           <p>Recommended: write off <b>{peso(rec.amountCentavos)}</b> by {rec.recommendedByName}. Reason: {rec.reason}</p>
           {user.role === 'APPROVER' && rec.recommendedById !== user.id && <>
-            <Button variant="danger" disabled={busy} onClick={() => call('write-off/approve', {})}>Approve write-off</Button>
+            <Button variant="danger" disabled={busy} onClick={() => confirmWo.ask('Approve this write-off?', <p>The loan is written off for {peso(rec.amountCentavos)} and the case closes; only recoveries can be recorded afterwards. The amount is re-checked against the core first.</p>, 'Approve write-off', () => call('write-off/approve', {}))}>Approve write-off</Button>
             <label className="grid gap-1"><span>Rejection note<Required /></span><input className={inputCls} value={note} onChange={(e) => setNote(e.target.value)} required aria-required /></label>
             <Button disabled={busy || note.trim().length < 3} onClick={() => call('write-off/reject', { note })}>Reject</Button>
           </>}

@@ -7,6 +7,7 @@ import { Applicant, Application, LoanProduct, User } from '../entities';
 import { IntakeBatch, IntakeRow, IntakeRowStatus } from '../entities/modules/intake';
 import { ApplicationsService, productLimitErrors } from '../applications/applications.service';
 import { headerIndex, MAX_ROWS, parseCsv, readRow, RowFields } from './parse';
+import { VISIBLE_STATUSES } from '../workflow/state-machine';
 
 /** Intake files apply for the standard personal loan; the product is not a column in the file. */
 export const INTAKE_PRODUCT_CODE = 'PL-STD';
@@ -62,7 +63,15 @@ export class IntakeService {
     const open = await m.findOne(Application, {
       where: { applicant: { id: applicant.id }, product: { id: product.id }, status: Not(In(CLOSED)) }, loadEagerRelations: false, order: { createdAt: 'ASC' },
     });
-    if (open) return { status: 'DUPLICATE' as const, parsed, errors: [`Already has an open application (${open.reference}, ${open.status})`], applicationId: open.id };
+    if (open) {
+      // Only name the other application if the uploader's role could see it anyway (no leak past VISIBLE_STATUSES).
+      const visible = VISIBLE_STATUSES[user.role].includes(open.status);
+      return {
+        status: 'DUPLICATE' as const, parsed,
+        errors: [visible ? `Already has an open application (${open.reference}, ${open.status})` : 'Already has an open application for this product'],
+        applicationId: visible ? open.id : null,
+      };
+    }
 
     const app = await this.applications.insertDraft(m, {
       applicant, product, amountCentavos: fields.amountCentavos as string, tenorMonths: fields.tenorMonths as number, purpose: fields.purpose,

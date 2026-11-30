@@ -49,3 +49,17 @@ export function ltvBps(amountCentavos: string, appraisedValueCentavos: string | 
   if (!appraisedValueCentavos || BigInt(appraisedValueCentavos) <= 0n) return null;
   return new Decimal(amountCentavos).div(appraisedValueCentavos).mul(10000).toDecimalPlaces(0, Decimal.ROUND_UP).toNumber();
 }
+
+/**
+ * A counter-offer on a secured loan can't exceed the LTV cap of the ruleset the case was decided with:
+ * otherwise a reviewer could approve far more than the collateral supports, past the automated LTV check.
+ */
+export async function assertCounterOfferWithinLtv(m: EntityManager, app: Application, amountCentavos: string, ltvCapBps: number | undefined) {
+  if (!app.product.secured || ltvCapBps === undefined) return;
+  const c = await m.findOne(Collateral, { where: { applicationId: app.id } });
+  const ltv = ltvBps(amountCentavos, c?.appraisedValueCentavos ?? null);
+  if (ltv === null) throw new ConflictException({ statusCode: 409, error: 'APPRAISAL_REQUIRED', message: 'Secured loan: a counter-offer needs an appraised collateral' });
+  if (ltv > ltvCapBps) {
+    throw new ConflictException({ statusCode: 409, error: 'LTV_ABOVE_CAP', message: `Counter-offer LTV ${(ltv / 100).toFixed(2)}% is above the ${(ltvCapBps / 100).toFixed(2)}% cap for the appraised value` });
+  }
+}

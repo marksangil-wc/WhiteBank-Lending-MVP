@@ -50,6 +50,11 @@ export class RulesetsService {
       await m.query(`SELECT pg_advisory_xact_lock(hashtext('rulesets.version'))`);
       const count = await m.count(Ruleset);
       const version = `ruleset-v${count + 1}`;
+      // A draft that leaves out the LTV cap inherits the live one, so publishing it can't silently drop the LTV rule.
+      if (params.ltvCapBps === undefined) {
+        const live = await this.live(m);
+        if (live.ltvCapBps !== undefined) params = { ...params, ltvCapBps: live.ltvCapBps };
+      }
       const r = await m.save(Ruleset, m.create(Ruleset, { version, params: { ...params, version }, status: 'DRAFT', notes, createdBy: { id: user.id } as User, testReport: null }));
       await this.audit(m, user, 'RULESET_DRAFTED', { version, params });
       return r;

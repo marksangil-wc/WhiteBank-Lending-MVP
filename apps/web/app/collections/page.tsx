@@ -13,7 +13,9 @@ export default function CollectionsQueue() {
   const [tab, setTab] = useState<'OPEN' | 'ALL'>('OPEN');
   const [msg, setMsg] = useState<{ tone: 'error' | 'ok'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
-  const role = typeof window !== 'undefined' ? getUser()?.role : undefined;
+  // Read the role after mount: the server render has no user, so reading it during render would mismatch hydration.
+  const [role, setRole] = useState<string | undefined>(undefined);
+  useEffect(() => { setRole(getUser()?.role); }, []);
   const canRun = role === 'COLLECTOR' || role === 'LOAN_OPERATIONS';
 
   const load = useCallback(() => {

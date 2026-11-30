@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Status } from '@/lib/types';
 
 const STATUS_STYLE: Record<Status, string> = {
@@ -68,6 +68,21 @@ export function SlaChip({ sla }: { sla: { breached: boolean; warn: boolean; labe
   if (!sla) return null;
   const c = sla.breached ? 'bg-red-50 text-red-700' : sla.warn ? 'bg-amber-50 text-amber-800' : 'bg-slate-100 text-slate-700';
   return <span className={`rounded-full px-2 py-0.5 font-mono text-xs font-bold ${c}`} title="Review SLA: 24 hours from referral">{sla.label}</span>;
+}
+
+/**
+ * Confirmation for consequential actions without per-page state: `ask(...)` opens the dialog and runs the
+ * action only on confirm. Render `dialog` once in the component.
+ */
+export function useConfirm() {
+  const [p, setP] = useState<{ title: string; body: ReactNode; label: string; run: () => unknown } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const ask = (title: string, body: ReactNode, label: string, run: () => unknown) => setP({ title, body, label, run });
+  const dialog = (
+    <ConfirmDialog open={!!p} title={p?.title ?? ''} body={p?.body} confirmLabel={p?.label ?? ''} busy={busy} onCancel={() => setP(null)}
+      onConfirm={async () => { if (!p) return; setBusy(true); try { await p.run(); } finally { setBusy(false); setP(null); } }} />
+  );
+  return { ask, dialog };
 }
 
 export const inputCls = 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-200';

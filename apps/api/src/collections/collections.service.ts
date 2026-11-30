@@ -10,6 +10,7 @@ import { ActivityEvent, Application, LoanAccount, User } from '../entities';
 import {
   CollectionAction, CollectionCase, Recovery, ReminderDelivery, RestructureProposal, WriteOff,
 } from '../entities/modules/collections';
+import type { CaseStatus } from '../entities/modules/collections';
 import { AuthUser } from '../auth/auth.guard';
 import { isUniqueViolation } from '../db/errors';
 import { amortize } from '../money/amortization';
@@ -23,6 +24,8 @@ import type { ActionDto, ProposeRestructureDto, RecoveryDto } from './dto';
 const KEY_RE = /^[A-Za-z0-9-]{8,100}$/;
 const PROMISE_WINDOW_DAYS = 30;
 const WRITE_OFF_MIN_DPD = 91;
+
+const CASE_STATUSES: CaseStatus[] = ['OPEN', 'CURED', 'RESTRUCTURED', 'WRITTEN_OFF'];
 
 @Injectable()
 export class CollectionsService {
@@ -90,9 +93,15 @@ export class CollectionsService {
 
   // ---------------- queue and case ----------------
 
-  async listCases(status?: string) {
-    const where = status ? { status: In(status.split(',')) } : {};
-    const cases = await this.ds.getRepository(CollectionCase).find({ where, order: { dpd: 'DESC', borrowerName: 'ASC' } });
+  /** Paged (max 200 per page) so no reader can pull the whole book in one request; status is allow-listed. */
+  async listCases(status?: string, limit = 100, offset = 0) {
+    const statuses = status ? status.split(',').map((x) => x.trim()) : [];
+    const bad = statuses.filter((x) => !CASE_STATUSES.includes(x as CaseStatus));
+    if (bad.length || statuses.length > CASE_STATUSES.length) throw new BadRequestException(`status must be one or more of ${CASE_STATUSES.join(', ')}`);
+    const where = statuses.length ? { status: In(statuses) } : {};
+    const cases = await this.ds.getRepository(CollectionCase).find({
+      where, order: { dpd: 'DESC', borrowerName: 'ASC' }, take: Math.min(Math.max(limit, 1), 200), skip: Math.max(offset, 0),
+    });
     const ids = cases.map((c) => c.id);
     const [proposals, writeOffs, promises] = ids.length ? await Promise.all([
       this.ds.getRepository(RestructureProposal).find({ where: { caseId: In(ids), status: 'PENDING' } }),
@@ -220,6 +229,9 @@ export class CollectionsService {
     const account = await this.ds.getRepository(LoanAccount).findOneOrFail({ where: { id: pre.loanAccountId } });
     const rate = dto.annualRateBps ?? account.annualRateBps;
     if (rate > account.annualRateBps) throw new BadRequestException(`A restructure cannot raise the rate above the booked ${account.annualRateBps} bps`);
+    // Policy floor: a restructure may at most halve the booked rate (deeper concessions need a policy exception).
+    const floor = Math.ceil(account.annualRateBps / 2);
+    if (rate < floor) throw new BadRequestException(`A restructure cannot cut the rate below ${floor} bps (half the booked ${account.annualRateBps} bps)`);
     if (d.outstandingPrincipalCentavos <= 0n) throw new ConflictException('Nothing is outstanding to restructure');
 
     return this.ds.transaction(async (m) => {
@@ -227,6 +239,10 @@ export class CollectionsService {
       if (c.status !== 'OPEN') throw new ConflictException(`Case is ${c.status}; only open cases can be restructured`);
       if (await m.count(RestructureProposal, { where: { caseId: id, status: 'PENDING' } })) {
         throw new ConflictException('A restructure proposal is already awaiting approval on this case');
+      }
+      // A write-off and a restructure are alternatives: only one may be pending at a time.
+      if (await m.count(WriteOff, { where: { caseId: id, status: 'RECOMMENDED' } })) {
+        throw new ConflictException({ statusCode: 409, error: 'WRITE_OFF_PENDING', message: 'A write-off is awaiting approval on this case; decide it before proposing a restructure.' });
       }
       const p = await m.save(RestructureProposal, m.create(RestructureProposal, {
         caseId: id, status: 'PENDING', principalCentavos: d.outstandingPrincipalCentavos.toString(), tenorMonths: dto.tenorMonths, annualRateBps: rate,
@@ -276,6 +292,11 @@ export class CollectionsService {
         const lc = await this.lockCase(m, id);
         const lp = await m.findOneOrFail(RestructureProposal, { where: { id: pid }, lock: { mode: 'pessimistic_write' } });
         if (lp.status !== 'PENDING') throw new ConflictException(`Proposal is ${lp.status}`);
+        // Re-checked under the lock: the case must still be open (not written off while the core call was in flight).
+        if (lc.status !== 'OPEN') {
+          await this.log(m, lc, user, 'COLLECTION_RESTRUCTURE_ORPHANED', { proposalId: lp.id, caseStatus: lc.status, generation: result.generation });
+          throw new ConflictException({ statusCode: 409, error: 'CASE_CHANGED', message: `Case became ${lc.status} while the rebooking was in flight; the core rebooking needs reversal (logged).` });
+        }
         Object.assign(lp, {
           status: 'BOOKED', decidedById: user.id, decidedByName: user.name, decidedAt: new Date(), approvalIdempotencyKey: key,
           generation: result.generation, closedLines: result.closedLines, newSchedule: result.newSchedule,
@@ -326,6 +347,9 @@ export class CollectionsService {
         throw new ConflictException({ statusCode: 409, error: 'NOT_ELIGIBLE', message: `Write-off needs ${WRITE_OFF_MIN_DPD}+ days past due (90+ bucket); this loan is ${d.dpd} days past due.` });
       }
       if (await m.count(WriteOff, { where: { caseId: id, status: 'RECOMMENDED' } })) throw new ConflictException('A write-off is already awaiting approval on this case');
+      if (await m.count(RestructureProposal, { where: { caseId: id, status: 'PENDING' } })) {
+        throw new ConflictException({ statusCode: 409, error: 'RESTRUCTURE_PENDING', message: 'A restructure is awaiting approval on this case; decide it before recommending a write-off.' });
+      }
       const amount = d.outstandingPrincipalCentavos + d.arrearsInterestCentavos;
       const w = await m.save(WriteOff, m.create(WriteOff, {
         caseId: id, status: 'RECOMMENDED', amountCentavos: amount.toString(), reason, recommendedById: user.id, recommendedByName: user.name,
@@ -337,6 +361,10 @@ export class CollectionsService {
   }
 
   async decideWriteOff(id: string, decision: 'APPROVE' | 'REJECT', note: string | undefined, user: AuthUser) {
+    // The current core position, read before the lock (no lock held across provider I/O).
+    const pre = await this.ds.getRepository(CollectionCase).findOne({ where: { id } });
+    if (!pre) throw new NotFoundException('Collection case not found');
+    const now = decision === 'APPROVE' ? assess(await this.call(() => this.servicing.snapshot(pre.accountNumber))) : null;
     return this.ds.transaction(async (m) => {
       const c = await this.lockCase(m, id);
       const w = await m.findOne(WriteOff, { where: { caseId: id, status: 'RECOMMENDED' }, lock: { mode: 'pessimistic_write' } });
@@ -344,6 +372,14 @@ export class CollectionsService {
       if (decision === 'APPROVE') {
         await this.assertChecker(w.recommendedById, w.amountCentavos, user, 'recommended this write-off', m);
         if (c.status !== 'OPEN') throw new ConflictException(`Case is ${c.status}`);
+        // A recommendation goes stale if the loan cured, was restructured or paid down since: never approve an old figure.
+        const current = now!.outstandingPrincipalCentavos + now!.arrearsInterestCentavos;
+        if (now!.dpd < WRITE_OFF_MIN_DPD || current.toString() !== w.amountCentavos) {
+          Object.assign(w, { status: 'REJECTED', decidedById: user.id, decidedByName: user.name, decidedAt: new Date(), decisionNote: 'Superseded: the loan changed since the recommendation' });
+          await m.save(WriteOff, w);
+          await this.log(m, c, user, 'COLLECTION_WRITE_OFF_SUPERSEDED', { writeOffId: w.id, recommendedCentavos: w.amountCentavos, currentCentavos: current.toString(), dpd: now!.dpd });
+          return { stale: true, writeOff: w, case: c, message: `The recommendation is out of date (now ${now!.dpd} days past due, ${peso(current)} outstanding). It was closed; recommend again if still appropriate.` };
+        }
       } else if (w.recommendedById === user.id) {
         throw new ForbiddenException('Maker-checker: you recommended this write-off');
       }
@@ -358,7 +394,7 @@ export class CollectionsService {
   async recordRecovery(id: string, dto: RecoveryDto, key: string | undefined, user: AuthUser) {
     assertKey(key);
     const existing = await this.ds.getRepository(Recovery).findOne({ where: { idempotencyKey: key } });
-    if (existing) return this.replayRecovery(id, existing);
+    if (existing) return this.replayRecovery(id, existing, dto);
     try {
       return await this.ds.transaction(async (m) => {
         const c = await this.lockCase(m, id);
@@ -380,7 +416,7 @@ export class CollectionsService {
       });
     } catch (e) {
       if (!isUniqueViolation(e)) throw e;
-      return this.replayRecovery(id, await this.ds.getRepository(Recovery).findOneOrFail({ where: { idempotencyKey: key } }));
+      return this.replayRecovery(id, await this.ds.getRepository(Recovery).findOneOrFail({ where: { idempotencyKey: key } }), dto);
     }
   }
 
@@ -416,9 +452,13 @@ export class CollectionsService {
     return { replayed: true, proposal: p, case: c };
   }
 
-  private async replayRecovery(id: string, r: Recovery) {
+  /** A replay must be the same request: a reused key with a different amount or date is refused, not silently replayed. */
+  private async replayRecovery(id: string, r: Recovery, dto: RecoveryDto) {
     const w = await this.ds.getRepository(WriteOff).findOneOrFail({ where: { id: r.writeOffId } });
     if (w.caseId !== id) throw keyReused();
+    if (r.amountCentavos !== dto.amountCentavos || r.receivedOn !== dto.receivedOn) {
+      throw new ConflictException({ statusCode: 409, error: 'IDEMPOTENCY_KEY_MISMATCH', message: `This request key already recorded ${peso(r.amountCentavos)} received ${r.receivedOn}; use a new key for a different recovery.` });
+    }
     return { replayed: true, recovery: r };
   }
 

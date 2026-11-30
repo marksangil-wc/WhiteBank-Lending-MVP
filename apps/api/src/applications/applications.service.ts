@@ -149,6 +149,8 @@ export class ApplicationsService {
   async scanPayslip(id: string, user: AuthUser) {
     const app = await this.getVisible(id, user);
     if (app.status !== 'DRAFT') throw new ConflictException(`Case is ${app.status}; documents are captured on drafts`);
+    // PRD INT-006: no processing of the borrower's documents before consent (intake drafts start without it).
+    if (!app.consentGivenAt) throw new ConflictException({ statusCode: 409, error: 'CONSENT_REQUIRED', message: 'Record the borrower’s consent before scanning their payslip' });
     let extraction;
     try { extraction = await this.ocr.extract(app.applicant.id); } catch (e) {
       if (!(e instanceof ProviderUnavailableError)) throw e;
@@ -176,6 +178,7 @@ export class ApplicationsService {
     return this.ds.transaction(async (m) => {
       const app = await m.findOne(Application, { where: { id }, lock: { mode: 'pessimistic_write' }, loadEagerRelations: false });
       if (!app || app.status !== 'DRAFT') throw new ConflictException(`Case is ${app?.status}; income is confirmed on drafts`);
+      if (!app.consentGivenAt) throw new ConflictException({ statusCode: 409, error: 'CONSENT_REQUIRED', message: 'Record the borrower’s consent before confirming income' });
       const latest = await m.findOne(DocumentExtraction, { where: { applicationId: id }, order: { createdAt: 'DESC' } });
       if (!latest) throw new ConflictException('Scan a payslip before confirming income');
       // Staff can correct the OCR reading downwards, never above it: a typed figure must not inflate income for DTI.

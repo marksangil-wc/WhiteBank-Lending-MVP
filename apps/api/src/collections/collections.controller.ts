@@ -26,7 +26,9 @@ export class CollectionsController {
   runReminders(@Req() r: Req) { return this.svc.runReminders(r.user); }
 
   @Roles(...READERS) @Get('cases')
-  list(@Query('status') status?: string) { return this.svc.listCases(status); }
+  list(@Query('status') status?: string, @Query('limit') limit?: string, @Query('offset') offset?: string) {
+    return this.svc.listCases(status, limit ? Number.parseInt(limit, 10) || 100 : 100, offset ? Number.parseInt(offset, 10) || 0 : 0);
+  }
 
   @Roles(...READERS) @Get('cases/:id')
   get(@Param('id', ParseUUIDPipe) id: string) { return this.svc.getCase(id); }
@@ -76,7 +78,7 @@ export class CollectionsDemoController {
     assertDemo();
     const accounts = await this.ds.getRepository(LoanAccount).createQueryBuilder('la')
       .innerJoin(Application, 'a', 'a.id = la."applicationId"').where('a.status IN (:...s)', { s: ['BOOKED', 'DISBURSED'] })
-      .orderBy('la."createdAt"', 'DESC').getMany();
+      .orderBy('la."createdAt"', 'DESC').take(200).getMany();
     const apps = await this.ds.getRepository(Application).findBy({ id: In(accounts.map((a) => a.applicationId)) });
     return {
       asOf: await this.servicing.asOf(),

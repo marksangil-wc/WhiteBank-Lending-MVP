@@ -4,6 +4,7 @@ import { DataSource, EntityManager } from 'typeorm';
 import { Application, Approval, DecisionRecord, Recommendation, User } from '../entities';
 import { AuthUser } from '../auth/auth.guard';
 import { ApplicationsService, validateAgainstProduct } from '../applications/applications.service';
+import { assertCounterOfferWithinLtv } from '../home-loan/secured';
 import { WorkflowService } from '../workflow/workflow.service';
 import { ApproveDto, EscalateDto, RecommendDto } from './dto';
 import { assertMakerChecker, assertNoHardDecline, assertWithinAuthority, checkApproverOverride, checkRecommendationOverride } from './review-rules';
@@ -25,7 +26,11 @@ export class ReviewService {
       // PRD F6: a hard policy decline (sanctions, age) is read-only for lending staff; Compliance owns it.
       assertNoHardDecline(decision);
       const { isOverride } = checkRecommendationOverride(decision, dto.action, dto.overrideReasonCode, dto.note);
-      if (dto.action === 'COUNTER_OFFER') validateAgainstProduct(app.product, BigInt(dto.counterAmountCentavos!), dto.counterTenorMonths!);
+      if (dto.action === 'COUNTER_OFFER') {
+        validateAgainstProduct(app.product, BigInt(dto.counterAmountCentavos!), dto.counterTenorMonths!);
+        const cap = (decision.inputs as { ruleset?: { ltvCapBps?: number } }).ruleset?.ltvCapBps;
+        await assertCounterOfferWithinLtv(m, app, dto.counterAmountCentavos!, cap);
+      }
 
       const rec = await m.save(Recommendation, m.create(Recommendation, {
         application: { id } as Application, action: dto.action,

@@ -1,7 +1,19 @@
+import { registerDecorator, ValidationOptions } from 'class-validator';
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength, ValidateIf } from 'class-validator';
 
 const CENTAVOS = /^[1-9]\d{0,14}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
+/** YYYY-MM-DD that is a real calendar date (rejects 2026-02-31). */
+export function isCalendarDate(v: unknown): boolean {
+  if (typeof v !== 'string' || !DATE.test(v)) return false;
+  const [y, m, d] = v.split('-').map(Number);
+  const t = new Date(Date.UTC(y, m - 1, d));
+  return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d;
+}
+function IsCalendarDate(opts?: ValidationOptions) {
+  return (obj: object, prop: string) => registerDecorator({ target: obj.constructor, propertyName: prop, options: opts, validator: { validate: isCalendarDate } });
+}
+
 export const CALL_OUTCOMES = ['REACHED', 'NO_ANSWER', 'WRONG_NUMBER', 'REFUSED_TO_PAY'] as const;
 
 export class ActionDto {
@@ -9,7 +21,7 @@ export class ActionDto {
   @ValidateIf((o) => o.type === 'CALL') @IsIn(CALL_OUTCOMES) outcome?: (typeof CALL_OUTCOMES)[number];
   @ValidateIf((o) => o.type === 'PROMISE_TO_PAY')
   @Matches(CENTAVOS, { message: 'amountCentavos must be a positive whole number of centavos' }) amountCentavos?: string;
-  @ValidateIf((o) => o.type === 'PROMISE_TO_PAY') @Matches(DATE, { message: 'promiseDate must be YYYY-MM-DD' }) promiseDate?: string;
+  @ValidateIf((o) => o.type === 'PROMISE_TO_PAY') @IsCalendarDate({ message: 'promiseDate must be a real date (YYYY-MM-DD)' }) promiseDate?: string;
   @ValidateIf((o) => o.type === 'NOTE') @IsString() @MinLength(3) @MaxLength(1000) note?: string;
 }
 
@@ -29,12 +41,12 @@ export class RecommendWriteOffDto {
 
 export class RecoveryDto {
   @Matches(CENTAVOS, { message: 'amountCentavos must be a positive whole number of centavos' }) amountCentavos!: string;
-  @Matches(DATE, { message: 'receivedOn must be YYYY-MM-DD' }) receivedOn!: string;
+  @IsCalendarDate({ message: 'receivedOn must be a real date (YYYY-MM-DD)' }) receivedOn!: string;
   @IsOptional() @IsString() @MaxLength(1000) note?: string;
 }
 
 export class AsOfDto {
-  @Matches(DATE, { message: 'asOf must be YYYY-MM-DD' }) asOf!: string;
+  @IsCalendarDate({ message: 'asOf must be a real date (YYYY-MM-DD)' }) asOf!: string;
 }
 
 export class DemoPaymentDto {

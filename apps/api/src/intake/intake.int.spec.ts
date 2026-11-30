@@ -60,6 +60,26 @@ describe('Email or file intake — PRD F4 (integration)', () => {
     expect(d.body.activity.map((e: { action: string }) => e.action).slice(0, 3)).toEqual(['APPLICATION_CREATED', 'CONSENT_RECORDED', 'APPLICATION_SUBMITTED']);
   });
 
+  it('regression: no payslip scan or income confirmation before consent', async () => {
+    const r = await upload(officer, `${HEADER}\nJoel Reyes,1997-09-03,100000,24,Laptop\n`).expect(201);
+    const id = r.body.rows[0].applicationId;
+    expect((await http().post(`/applications/${id}/documents/payslip`).set(as(officer)).expect(409)).body.error).toBe('CONSENT_REQUIRED');
+    await http().post(`/applications/${id}/consent`).set(as(officer)).expect(201);
+    await http().post(`/applications/${id}/documents/payslip`).set(as(officer)).expect(201);
+    await http().post(`/applications/${id}/withdraw`).set(as(officer)).send({ reason: 'Test cleanup' }).expect(201); // leave Joel with no open application
+  });
+
+  it('regression: a duplicate row hides an application the uploader cannot see', async () => {
+    // Make Bea's open application one a branch officer can't see (booking stage).
+    const r = await upload(officer, `${HEADER}\nBea Ramirez,1991-03-14,90000,12,Laptop\n`).expect(201);
+    const appId = r.body.rows[0].applicationId ?? r.body.rows[0].errors.join();
+    const target = r.body.rows[0].status === 'CREATED' ? appId : null;
+    if (target) await h.ds.query(`UPDATE "applications" SET "status" = 'BOOKED' WHERE "id" = $1`, [target]);
+    else await h.ds.query(`UPDATE "applications" SET "status" = 'BOOKED' WHERE "id" = (SELECT a."id" FROM "applications" a JOIN "applicants" p ON p."id" = a."applicantId" WHERE p."fullName" = 'Bea Ramirez' AND a."status" NOT IN ('WITHDRAWN','DECLINED','AUTO_DECLINED','DISBURSED') LIMIT 1)`);
+    const b = await upload(branch, `${HEADER}\nBea Ramirez,1991-03-14,90000,12,Laptop again\n`).expect(201);
+    expect(b.body.rows[0]).toMatchObject({ status: 'DUPLICATE', applicationId: null, errors: ['Already has an open application for this product'] });
+  });
+
   it('treats a withdrawn application as closed, so a new draft can be created', async () => {
     const first = await upload(officer, `${HEADER}\nJoel Reyes,1997-09-03,50000,12,Laptop\n`).expect(201);
     expect(first.body.rows[0].status).toBe('CREATED');
@@ -86,4 +106,14 @@ describe('Email or file intake — PRD F4 (integration)', () => {
     await http().get('/intake/batches/00000000-0000-0000-0000-000000000000').set(as(officer)).expect(404);
     await http().post('/intake/batches').send({ filename: 'a.csv', csv: HEADER }).expect(401);
   });
+  // Must stay last: once the limit is hit, the throttler blocks this client for the rest of the minute.
+  it('regression: intake uploads are rate-limited per client', async () => {
+    process.env.INTAKE_UPLOAD_LIMIT = '2';
+    try {
+      const codes: number[] = [];
+      for (let i = 0; i < 4; i++) codes.push((await upload(officer, `${HEADER}\n`)).status);
+      expect(codes).toContain(429);
+    } finally { process.env.INTAKE_UPLOAD_LIMIT = '100000'; }
+  });
+
 });

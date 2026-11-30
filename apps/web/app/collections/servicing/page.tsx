@@ -1,7 +1,7 @@
 'use client';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Shell } from '@/components/shell';
-import { Alert, Button, Card, inputCls, Required } from '@/components/ui';
+import { Alert, Button, Card, inputCls, Required, useConfirm } from '@/components/ui';
 import { api } from '@/lib/api';
 import type { Snapshot } from '@/lib/collections';
 import { peso, pesosToCentavos } from '@/lib/money';
@@ -17,6 +17,7 @@ export default function ServicingDemo() {
   const [snap, setSnap] = useState<Snapshot | null>(null);
   const [seqs, setSeqs] = useState<number[]>([]);
   const [amount, setAmount] = useState('');
+  const confirm = useConfirm();
   const [msg, setMsg] = useState<{ tone: 'error' | 'ok'; text: string } | null>(null);
 
   const load = useCallback(async () => {
@@ -44,11 +45,13 @@ export default function ServicingDemo() {
     e.preventDefault();
     const c = pesosToCentavos(amount);
     if (!c) { setMsg({ tone: 'error', text: 'Enter a peso amount greater than zero.' }); return; }
-    act(`/collections/demo/loans/${selected}/payments`, 'POST', { amountCentavos: c }, `Payment of ${peso(c)} applied to the oldest missed instalments.`).then(() => setAmount(''));
+    confirm.ask(`Record a payment of ${peso(c)}?`, <p>The simulated core applies it to the oldest missed instalments, interest first. It can't be reversed here.</p>, 'Record payment',
+      () => act(`/collections/demo/loans/${selected}/payments`, 'POST', { amountCentavos: c }, `Payment of ${peso(c)} applied to the oldest missed instalments.`).then(() => setAmount('')));
   }
 
   return (
     <Shell>
+      {confirm.dialog}
       <p className="text-xs font-bold uppercase tracking-widest text-amber-700">Demo controls</p>
       <h1 className="mb-1 text-2xl font-extrabold text-ink-800">Simulated core servicing</h1>
       <p className="mb-4 max-w-2xl text-sm">In production these events come from the core banking system. Instalments are paid by auto-debit on their due date unless marked missed. Run the delinquency job on the Collections queue after a change.</p>
@@ -83,7 +86,7 @@ export default function ServicingDemo() {
             </div>
           )}
           <div className="mt-3 flex flex-wrap items-end gap-2 text-sm">
-            <Button disabled={!seqs.length} onClick={() => act(`/collections/demo/loans/${selected}/missed`, 'POST', { seqs }, `Instalment(s) ${seqs.join(', ')} marked missed.`)}>Mark selected missed</Button>
+            <Button disabled={!seqs.length} onClick={() => confirm.ask('Mark these instalments missed?', <p>Instalment(s) {seqs.join(', ')} become unpaid in the simulated core; the next delinquency run will move this loan's days past due.</p>, 'Mark missed', () => act(`/collections/demo/loans/${selected}/missed`, 'POST', { seqs }, `Instalment(s) ${seqs.join(', ')} marked missed.`))}>Mark selected missed</Button>
             <form onSubmit={pay} className="flex items-end gap-2">
               <label className="grid gap-1"><span>Payment (₱)<Required /></span><input className={inputCls} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} required aria-required /></label>
               <Button variant="primary" disabled={!selected}>Record payment</Button>

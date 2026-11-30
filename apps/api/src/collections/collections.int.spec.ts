@@ -244,10 +244,47 @@ describe('Collections F7 (integration)', () => {
     const rec = (k: string, amt: string, receivedOn = '2026-11-30') => http().post(`/collections/cases/${id}/write-off/recoveries`).set(as(collector)).set('Idempotency-Key', k).send({ amountCentavos: amt, receivedOn });
     expect((await rec(key, '500000').expect(201)).body.replayed).toBe(false);
     expect((await rec(key, '500000').expect(201)).body.replayed).toBe(true);
+    // regression: the same key with a different amount is refused, not silently replayed
+    expect((await rec(key, '600000').expect(409)).body.error).toBe('IDEMPOTENCY_KEY_MISMATCH');
     await rec(randomUUID(), '1000', '2099-01-01').expect(400);
     await rec(randomUUID(), w.amountCentavos).expect(400); // would exceed the written-off amount
     await run().expect(201);
     expect((await caseFor(loan.accountNumber)).status).toBe('WRITTEN_OFF');
+    await setAsOf('2026-11-30');
+  });
+
+  it('regression: write-off and restructure are exclusive, and a stale write-off is closed instead of approved', async () => {
+    const loan = await bookedLoan([1, 2, 3, 4]);
+    await setAsOf(plusDays(loan.firstDue, 91));
+    await run().expect(201);
+    const id = (await caseFor(loan.accountNumber)).id;
+    await http().post(`/collections/cases/${id}/write-off`).set(as(collector)).send({ reason: 'No contact for 90 days' }).expect(201);
+    const blocked = await http().post(`/collections/cases/${id}/restructure`).set(as(collector)).send({ tenorMonths: 24, reason: 'Try a longer term' }).expect(409);
+    expect(blocked.body.error).toBe('WRITE_OFF_PENDING');
+
+    // The loan changes after the recommendation: a partial payment lowers what is owed.
+    await http().post(`/collections/demo/loans/${loan.accountNumber}/payments`).set(as(ops)).send({ amountCentavos: '100000' }).expect(201);
+    const r = await http().post(`/collections/cases/${id}/write-off/approve`).set(as(senior)).expect(201);
+    expect(r.body).toMatchObject({ stale: true, writeOff: { status: 'REJECTED' }, case: { status: 'OPEN' } });
+
+    // With no write-off pending, a restructure can be proposed — and then a write-off can't.
+    await http().post(`/collections/cases/${id}/restructure`).set(as(collector)).send({ tenorMonths: 24, reason: 'Longer term' }).expect(201);
+    const wo = await http().post(`/collections/cases/${id}/write-off`).set(as(collector)).send({ reason: 'Changed mind' }).expect(409);
+    expect(wo.body.error).toBe('RESTRUCTURE_PENDING');
+    await setAsOf('2026-11-30');
+  });
+
+  it('regression: real calendar dates, a restructure rate floor, and a paged, allow-listed case list', async () => {
+    const loan = await bookedLoan([1]);
+    await setAsOf(plusDays(loan.firstDue, 10));
+    await run().expect(201);
+    const id = (await caseFor(loan.accountNumber)).id;
+    await act(id, { type: 'PROMISE_TO_PAY', amountCentavos: '1000', promiseDate: '2026-02-31' }).expect(400);
+    const floor = await http().post(`/collections/cases/${id}/restructure`).set(as(collector)).send({ tenorMonths: 24, annualRateBps: 0, reason: 'Zero interest' }).expect(400);
+    expect(JSON.stringify(floor.body.message)).toMatch(/half the booked/);
+    await http().get('/collections/cases?status=BOGUS').set(as(collector)).expect(400);
+    const page = await http().get('/collections/cases?limit=1').set(as(collector)).expect(200);
+    expect(page.body.length).toBeLessThanOrEqual(1);
     await setAsOf('2026-11-30');
   });
 

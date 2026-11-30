@@ -1,3 +1,5 @@
+import { intakeUploadLimit } from '../config';
+import { Throttle } from '@nestjs/throttler';
 import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Req } from '@nestjs/common';
 import { Transform } from 'class-transformer';
 import { IsNotEmpty, IsString, Matches, MaxLength } from 'class-validator';
@@ -21,7 +23,8 @@ export class UploadBatchDto {
 export class IntakeController {
   constructor(private readonly svc: IntakeService) {}
 
-  @Roles('LOAN_OFFICER', 'BRANCH_OFFICER') @Post()
+  // At most INTAKE_UPLOAD_LIMIT (default 10) uploads a minute per client, so a desk can't use intake to probe who is a customer.
+  @Throttle({ default: { ttl: 60_000, limit: () => intakeUploadLimit() } }) @Roles('LOAN_OFFICER', 'BRANCH_OFFICER') @Post()
   upload(@Body() dto: UploadBatchDto, @Req() r: Req) { return this.svc.upload(dto.filename, dto.csv, r.user); }
 
   @Roles('LOAN_OFFICER', 'BRANCH_OFFICER') @Get()

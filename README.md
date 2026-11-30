@@ -89,7 +89,7 @@ Integration tests boot the real Nest app over HTTP against a throwaway PostgreSQ
 - `DEMO_MODE=true` enables passwordless demo sign-in and the provider failure switches. Set `DEMO_MODE=false`
   anywhere that isn't a demo; both then return 404. Treat a demo-mode deployment as public: synthetic data only.
 - Helmet security headers, a per-client rate limit (`THROTTLE_LIMIT`, default 300/min; demo sign-in 20/min), and
-  Swagger only when `NODE_ENV` is not `production`.
+  Swagger only when `NODE_ENV` is not `production`. Intake uploads are limited separately (`INTAKE_UPLOAD_LIMIT`, default 10/min).
 - Docker Postgres listens on `127.0.0.1` only; set `POSTGRES_PASSWORD` to change the default.
 
 ## Money

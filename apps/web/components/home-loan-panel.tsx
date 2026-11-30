@@ -4,7 +4,7 @@ import { api } from '@/lib/api';
 import { peso } from '@/lib/money';
 import type { SessionUser } from '@/lib/session';
 import type { Application, Recommendation } from '@/lib/types';
-import { Alert, Button, Card, inputCls, Required } from './ui';
+import { Alert, Button, Card, inputCls, Required, useConfirm } from './ui';
 
 interface Collateral {
   id: string; type: 'CONDO_UNIT'; titleNumber: string; address: string; developerName: string; developerAccount: string;
@@ -46,6 +46,7 @@ function CollateralCard({ app: a, user, onChange }: { app: Application; user: Se
   useEffect(() => { load(); }, [load, a.status]);
   const done = () => { load(); onChange(); };
   const act = useAction(done);
+  const confirm = useConfirm();
 
   const officer = user.role === 'LOAN_OFFICER' && ['DRAFT', 'REFERRED'].includes(a.status);
   const ops = user.role === 'LOAN_OPERATIONS' && a.status === 'OFFER_ACCEPTED';
@@ -53,6 +54,7 @@ function CollateralCard({ app: a, user, onChange }: { app: Application; user: Se
 
   return (
     <Card title="Collateral and appraisal" aside={<span className="rounded bg-amber-100 px-1.5 text-xs font-bold text-amber-900">Appraisal and registry SIMULATED</span>}>
+      {confirm.dialog}
       {loadErr && <Alert>Could not load the collateral: {loadErr}</Alert>}
       {data && !c && (officer ? <RegisterForm caseId={a.id} onDone={done} /> : <p className="text-sm">No collateral registered yet.</p>)}
       {c && (
@@ -73,8 +75,8 @@ function CollateralCard({ app: a, user, onChange }: { app: Application; user: Se
           {officer && <div><Button variant={c.appraisedValueCentavos ? 'default' : 'primary'} disabled={act.busy} onClick={() => act.run(`/applications/${a.id}/collateral/appraisal`)}>{act.busy ? 'Ordering…' : c.appraisedValueCentavos ? 'Re-order appraisal' : 'Order appraisal'}</Button></div>}
           {ops && (
             <div className="grid gap-3 sm:grid-cols-2">
-              {!c.lienRegistered && <RegistryForm label="Lien registration no." placeholder="SIM-LRA-…" button="Record lien" onSubmit={(ref) => act.run(`/applications/${a.id}/collateral/lien`, { reference: ref })} busy={act.busy} id="lien" />}
-              {!c.insured && <RegistryForm label="Insurance policy no." placeholder="SIM-INS-…" button="Record insurance" onSubmit={(ref) => act.run(`/applications/${a.id}/collateral/insurance`, { reference: ref })} busy={act.busy} id="ins" />}
+              {!c.lienRegistered && <RegistryForm label="Lien registration no." placeholder="SIM-LRA-…" button="Record lien" onSubmit={(ref) => confirm.ask('Record the lien?', <p>Records lien <b>{ref}</b> on the title. It becomes part of the pre-booking checklist and can't be edited here.</p>, 'Record lien', () => act.run(`/applications/${a.id}/collateral/lien`, { reference: ref }))} busy={act.busy} id="lien" />}
+              {!c.insured && <RegistryForm label="Insurance policy no." placeholder="SIM-INS-…" button="Record insurance" onSubmit={(ref) => confirm.ask('Record the insurance?', <p>Records policy <b>{ref}</b> for the property. It becomes part of the pre-booking checklist and can't be edited here.</p>, 'Record insurance', () => act.run(`/applications/${a.id}/collateral/insurance`, { reference: ref }))} busy={act.busy} id="ins" />}
             </div>
           )}
           {act.err && <Alert>{act.err}</Alert>}
@@ -133,6 +135,7 @@ function CommitteeCard({ app: a, user, recommendation: rec, onChange }: { app: A
   useEffect(() => { load(); }, [load, a.status]);
   const done = () => { load(); onChange(); };
   const act = useAction(done);
+  const confirm = useConfirm();
   const [vote, setVote] = useState<'APPROVE' | 'DECLINE' | ''>('');
   const [conditions, setConditions] = useState('');
 
@@ -147,6 +150,7 @@ function CommitteeCard({ app: a, user, recommendation: rec, onChange }: { app: A
 
   return (
     <Card title="Credit committee">
+      {confirm.dialog}
       <div className="grid gap-3 text-sm">
         {!review && canRefer && (
           <>
@@ -171,7 +175,7 @@ function CommitteeCard({ app: a, user, recommendation: rec, onChange }: { app: A
             {review.minutes && <details><summary className="cursor-pointer font-bold text-ink-800">Minutes</summary><pre className="mt-1 whitespace-pre-wrap rounded bg-slate-50 p-2 text-xs">{review.minutes}</pre></details>}
             {approver && voted && review.status === 'OPEN' && <Alert tone="info">You have voted. Waiting for the other members.</Alert>}
             {canVote && (
-              <form noValidate className="grid gap-2" onSubmit={(e) => { e.preventDefault(); if (!vote) return act.setErr('Choose approve or decline'); act.run(`/applications/${a.id}/committee/vote`, { vote, conditions: conditions.trim() || undefined }); }}>
+              <form noValidate className="grid gap-2" onSubmit={(e) => { e.preventDefault(); if (!vote) return act.setErr('Choose approve or decline'); confirm.ask(`Cast a ${vote === 'APPROVE' ? 'approve' : 'decline'} vote?`, <p>Your vote is final and recorded in the committee minutes.{conditions.trim() && <> Conditions: “{conditions.trim()}”.</>}</p>, 'Cast vote', () => act.run(`/applications/${a.id}/committee/vote`, { vote, conditions: conditions.trim() || undefined })); }}>
                 <fieldset>
                   <legend className="text-sm font-medium">Your vote<Required /></legend>
                   <div className="mt-1 flex gap-4">

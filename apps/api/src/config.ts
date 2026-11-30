@@ -25,3 +25,9 @@ export function throttleLimit(env: NodeJS.ProcessEnv = process.env): number {
   const n = Number(env.THROTTLE_LIMIT ?? 300);
   return Number.isInteger(n) && n > 0 ? n : 300;
 }
+
+/** Intake uploads per client per minute (default 10), so intake can't be used to probe who is a customer. */
+export function intakeUploadLimit(env: NodeJS.ProcessEnv = process.env): number {
+  const n = Number(env.INTAKE_UPLOAD_LIMIT ?? 10);
+  return Number.isInteger(n) && n > 0 ? n : 10;
+}

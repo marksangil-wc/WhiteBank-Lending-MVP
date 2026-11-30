@@ -23,10 +23,11 @@ pnpm dev            # api :4000 (Swagger at /docs), web :3000
 Open http://localhost:3000, pick a seeded user (demo sign-in, no passwords).
 
 ## Demo script
-1. **F1** – Lea Officer: new application, Maria Santos, ₱150,000 / 24 months → auto-approved.
-   Oscar Ops: Prepare booking. Olive Ops Checker: Confirm and book loan → Disburse funds.
+1. **F1** – Lea Officer: new application, Maria Santos, ₱150,000 / 24 months, tick borrower consent → auto-approved,
+   score 742 (A). Lea: *Send for e-signature* (disclosure: ₱7,930.66/month, 26.82% effective). Oscar Ops: checklist
+   passes → Prepare booking. Olive Ops Checker: Confirm and book loan → Disburse funds.
 2. **F2** – Lea Officer: Joel Reyes, ₱200,000 / 36 months → referred (thin file). Recommend a counter-offer
-   of ₱120,000 / 36. Ana Approver (₱150k limit): Approve. Then book as in F1.
+   of ₱120,000 / 36. Ana Approver (₱150k limit): Approve. Lea sends the offer. Then book as in F1.
 3. **Authority limit** – recommend Joel at ₱200,000: Ana is blocked and escalates; Sam Senior Approver approves.
 4. **Failure** – as an operations user, *Simulated services* → core banking `timeout`. Olive confirms → warning, nothing duplicated.
    Set core back to `ok`, press Confirm again → booked with the same core loan. Case history shows both.
@@ -47,7 +48,9 @@ Integration tests boot the real Nest app over HTTP against a throwaway PostgreSQ
 |---|---|---|
 | Create / submit | `POST /applications`, `POST /applications/:id/submit` | Loan officer |
 | Recommend | `POST /applications/:id/recommend` | Loan officer |
+| Offer and e-signature | `GET /applications/:id/offer`, `POST /applications/:id/offer/accept` | Loan officer (send) |
 | Approve / decline / escalate | `POST /applications/:id/decide`, `/escalate` | Approver |
+| Pre-booking checklist | `GET /applications/:id/booking/checklist` | Any role that can see the case |
 | Prepare / confirm booking | `POST /applications/:id/booking/prepare`, `/booking/confirm` (Idempotency-Key) | Loan operations (two users) |
 | Disburse | `POST /applications/:id/disburse` (Idempotency-Key) | Loan operations |
 | Case, history, checks | `GET /applications/:id`, `/loan-account`, `/reconciliation`, `/decisions/:id/reproduce` | Any role that can see the case |

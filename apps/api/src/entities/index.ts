@@ -54,6 +54,9 @@ export class Application {
   @Column({ type: 'int' }) tenorMonths!: number;
   @Column() purpose!: string;
   @Index() @Column({ type: 'varchar' }) status!: ApplicationStatus;
+  /** Borrower consent to checks and data processing, captured with the application (PRD INT-006). */
+  @Column({ type: 'varchar', nullable: true }) consentVersion!: string | null;
+  @Column({ type: 'timestamptz', nullable: true }) consentGivenAt!: Date | null;
   @ManyToOne(() => User) @JoinColumn() createdBy!: User;
   @VersionColumn() version!: number;
   @CreateDateColumn() createdAt!: Date;
@@ -155,6 +158,37 @@ export class ActivityEvent {
   @CreateDateColumn() createdAt!: Date;
 }
 
+/** The offer the borrower accepted: final terms, the Truth-in-Lending style disclosure, and the e-signature. */
+@Entity('offers')
+export class Offer {
+  @PrimaryGeneratedColumn('uuid') id!: string;
+  @Column({ unique: true }) applicationId!: string;
+  @Column({ ...centavos }) principalCentavos!: string;
+  @Column({ type: 'int' }) tenorMonths!: number;
+  @Column({ type: 'int' }) annualRateBps!: number;
+  @Column({ ...centavos }) instalmentCentavos!: string;
+  @Column({ ...centavos }) totalInterestCentavos!: string;
+  @Column({ ...centavos }) totalRepayableCentavos!: string;
+  /** Effective annual rate in basis points (monthly compounding of the nominal rate). */
+  @Column({ type: 'int' }) effectiveAnnualRateBps!: number;
+  @Column() disclosureVersion!: string;
+  @Column() documentHash!: string;
+  @Column() envelopeId!: string;
+  @Column({ type: 'timestamptz' }) signedAt!: Date;
+  @ManyToOne(() => User, { eager: true }) @JoinColumn() sentBy!: User;
+  @CreateDateColumn() createdAt!: Date;
+}
+
+/** SIMULATOR STORAGE — stands in for the e-signature provider's records. */
+@Entity('sim_esign_envelopes')
+export class SimESignEnvelope {
+  @PrimaryColumn() idempotencyKey!: string;
+  @Column({ unique: true }) applicationId!: string;
+  @Column() envelopeId!: string;
+  @Column() documentHash!: string;
+  @Column({ type: 'timestamptz' }) signedAt!: Date;
+}
+
 /** Step 1 of the two-person booking: prepared by one ops user, confirmed by another. */
 @Entity('booking_requests')
 export class BookingRequest {
@@ -195,5 +229,5 @@ export class SimDisbursement {
 export const ENTITIES = [
   User, Applicant, LoanProduct, Application, DecisionRecord, Recommendation,
   Approval, LoanAccount, ScheduleLine, Disbursement, ActivityEvent,
-  BookingRequest, SimCoreLoan, SimDisbursement,
+  BookingRequest, SimCoreLoan, SimDisbursement, Offer, SimESignEnvelope,
 ];

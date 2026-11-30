@@ -15,6 +15,8 @@ import { AppDataSource } from './db/data-source';
 import { getJwtSecret, throttleLimit } from './config';
 import { User } from './entities';
 import { HealthController } from './health/health.controller';
+import { OffersController } from './offers/offers.controller';
+import { OffersService } from './offers/offers.service';
 import { ReviewController } from './review/review.controller';
 import { ReviewService } from './review/review.service';
 import { SimulatorsModule } from './simulators/simulators.module';
@@ -35,7 +37,7 @@ const pgOptions = AppDataSource.options as PostgresConnectionOptions; // data-so
     ThrottlerModule.forRootAsync({ useFactory: () => [{ ttl: 60_000, limit: throttleLimit() }] }),
     SimulatorsModule,
   ],
-  controllers: [AuthController, HealthController, CatalogController, ApplicationsController, ReviewController, BookingController],
-  providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }, { provide: APP_GUARD, useClass: AuthGuard }, WorkflowService, ApplicationsService, ReviewService, BookingService],
+  controllers: [AuthController, HealthController, CatalogController, ApplicationsController, ReviewController, OffersController, BookingController],
+  providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }, { provide: APP_GUARD, useClass: AuthGuard }, WorkflowService, ApplicationsService, ReviewService, OffersService, BookingService],
 })
 export class AppModule {}

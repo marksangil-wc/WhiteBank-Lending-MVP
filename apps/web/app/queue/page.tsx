@@ -9,9 +9,9 @@ import { getUser, type Role } from '@/lib/session';
 import type { Application, Status } from '@/lib/types';
 
 const MY_ACTION: Record<Role, Status[]> = {
-  LOAN_OFFICER: ['DRAFT', 'REFERRED'],
+  LOAN_OFFICER: ['DRAFT', 'REFERRED', 'AUTO_APPROVED', 'APPROVED'],
   APPROVER: ['RECOMMENDED', 'ESCALATED'],
-  LOAN_OPERATIONS: ['AUTO_APPROVED', 'APPROVED', 'BOOKING_PENDING', 'BOOKED'],
+  LOAN_OPERATIONS: ['OFFER_ACCEPTED', 'BOOKING_PENDING', 'BOOKED'],
 };
 
 export default function Queue() {

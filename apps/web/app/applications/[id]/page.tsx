@@ -7,6 +7,7 @@ import { Alert, Card, StatusPill } from '@/components/ui';
 import { ActionPanel } from '@/components/action-panel';
 import { BookingPanel } from '@/components/booking-panel';
 import { DecisionCard } from '@/components/decision-card';
+import { OfferPanel } from '@/components/offer-panel';
 import { api } from '@/lib/api';
 import { peso } from '@/lib/money';
 import { getUser } from '@/lib/session';
@@ -17,18 +18,20 @@ const STAGES: Array<{ label: string; statuses: Status[] }> = [
   { label: 'Decision', statuses: ['SUBMITTED', 'AUTO_APPROVED', 'AUTO_DECLINED', 'REFERRED'] },
   { label: 'Review', statuses: ['RECOMMENDED', 'ESCALATED'] },
   { label: 'Approved', statuses: ['APPROVED', 'DECLINED'] },
+  { label: 'Offer', statuses: ['OFFER_ACCEPTED'] },
   { label: 'Booking', statuses: ['BOOKING_PENDING', 'BOOKED'] },
   { label: 'Disbursed', statuses: ['DISBURSED'] },
 ];
 
 const BANNER: Partial<Record<Status, { tone: 'ok' | 'warn' | 'error' | 'info'; text: string }>> = {
   DRAFT: { tone: 'info', text: 'Draft — not yet submitted for a decision.' },
-  AUTO_APPROVED: { tone: 'ok', text: 'Approved automatically. Ready for loan operations to book.' },
+  AUTO_APPROVED: { tone: 'ok', text: 'Approved automatically. The loan officer sends the offer to the borrower for e-signature.' },
   AUTO_DECLINED: { tone: 'error', text: 'Declined automatically. See the reason codes below.' },
   REFERRED: { tone: 'warn', text: 'Referred for manual review. A loan officer must recommend a decision.' },
   RECOMMENDED: { tone: 'info', text: 'Recommendation made. Waiting for an approver within authority.' },
   ESCALATED: { tone: 'warn', text: 'Escalated: above the first approver’s authority. Waiting for a higher approver.' },
-  APPROVED: { tone: 'ok', text: 'Approved by an approver. Ready for loan operations to book.' },
+  APPROVED: { tone: 'ok', text: 'Approved by an approver. The loan officer sends the offer to the borrower for e-signature.' },
+  OFFER_ACCEPTED: { tone: 'ok', text: 'The borrower signed the offer (simulated e-signature). Ready for loan operations to book.' },
   DECLINED: { tone: 'error', text: 'Declined by an approver.' },
   BOOKING_PENDING: { tone: 'info', text: 'Booking prepared. A second operations user must confirm it.' },
   BOOKED: { tone: 'ok', text: 'Booked in core banking (simulated). Ready to disburse.' },
@@ -80,6 +83,7 @@ export default function CasePage() {
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(300px,1fr)]">
         <div className="grid min-w-0 gap-4">
           {decisions[0] && <DecisionCard caseId={a.id} decision={decisions[0]} />}
+          <OfferPanel app={a} user={user} onChange={load} />
           <BookingPanel app={a} user={user} onChange={load} />
           {(recommendations.length > 0 || approvals.length > 0) && (
             <Card title="Review">
@@ -107,6 +111,7 @@ export default function CasePage() {
               <dt>Monthly income</dt><dd className="text-ink-800">{peso(a.applicant.monthlyIncomeCentavos)}</dd>
               <dt>Employer</dt><dd className="text-ink-800">{a.applicant.employer}</dd>
               <dt>Employed</dt><dd className="text-ink-800">{a.applicant.employmentMonths} months</dd>
+              <dt>Consent</dt><dd className="text-ink-800">{a.consentGivenAt ? `${a.consentVersion} · ${new Date(a.consentGivenAt).toLocaleString()}` : 'not recorded'}</dd>
             </dl>
           </Card>
           <Card title="Case history">

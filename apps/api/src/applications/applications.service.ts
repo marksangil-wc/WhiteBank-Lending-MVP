@@ -11,6 +11,7 @@ import { AuthUser } from '../auth/auth.guard';
 import { VISIBLE_STATUSES } from '../workflow/state-machine';
 import { WorkflowService } from '../workflow/workflow.service';
 import { CreateApplicationDto } from './dto';
+import { CONSENT_VERSION } from '../offers/terms';
 
 const OUTCOME_STATUS = { AUTO_APPROVE: 'AUTO_APPROVED', REFER: 'REFERRED', AUTO_DECLINE: 'AUTO_DECLINED' } as const;
 
@@ -34,9 +35,9 @@ export class ApplicationsService {
       const app = await m.save(Application, m.create(Application, {
         reference: `WB-${randomBytes(4).toString('hex').toUpperCase()}`,
         applicant, product, amountCentavos: dto.amountCentavos, tenorMonths: dto.tenorMonths,
-        purpose: dto.purpose, status: 'DRAFT', createdBy: { id: user.id } as User,
+        purpose: dto.purpose, status: 'DRAFT', consentVersion: CONSENT_VERSION, consentGivenAt: new Date(), createdBy: { id: user.id } as User,
       }));
-      await this.workflow.log(m, app.id, user, 'APPLICATION_CREATED', null, 'DRAFT', { amountCentavos: dto.amountCentavos, tenorMonths: dto.tenorMonths });
+      await this.workflow.log(m, app.id, user, 'APPLICATION_CREATED', null, 'DRAFT', { amountCentavos: dto.amountCentavos, tenorMonths: dto.tenorMonths, consentVersion: CONSENT_VERSION });
       return app;
     });
   }

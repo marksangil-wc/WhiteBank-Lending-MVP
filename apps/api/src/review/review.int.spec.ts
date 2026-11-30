@@ -19,7 +19,7 @@ describe('Review and approval API (integration)', () => {
   async function submitted(name: string, amount: number, tenor: number) {
     const [a, p] = await Promise.all([h.applicant(name), h.product()]);
     const { body } = await http().post('/applications').set(as(officer))
-      .send({ applicantId: a.id, productId: p.id, amountCentavos: PHP(amount), tenorMonths: tenor, purpose: 'Test' }).expect(201);
+      .send({ applicantId: a.id, productId: p.id, amountCentavos: PHP(amount), tenorMonths: tenor, purpose: 'Test', consent: true }).expect(201);
     const s = await http().post(`/applications/${body.id}/submit`).set(as(officer)).expect(201);
     return { id: body.id as string, status: s.body.application.status as string };
   }

@@ -2,7 +2,7 @@ import { peso, pesosToCentavos } from './money';
 import type { Product } from './types';
 
 /** Mirrors the backend rules for fast feedback; the API re-validates everything. */
-export function validateForm(f: { applicantId: string; amount: string; tenor: string; purpose: string }, p?: Product) {
+export function validateForm(f: { applicantId: string; amount: string; tenor: string; purpose: string; consent?: boolean }, p?: Product) {
   const e: Record<string, string> = {};
   if (!f.applicantId) e.applicantId = 'Choose an applicant';
   const c = pesosToCentavos(f.amount);
@@ -12,5 +12,6 @@ export function validateForm(f: { applicantId: string; amount: string; tenor: st
   if (!Number.isInteger(t) || t <= 0) e.tenor = 'Enter whole months';
   else if (p && (t < p.minTenorMonths || t > p.maxTenorMonths)) e.tenor = `Must be ${p.minTenorMonths}–${p.maxTenorMonths} months`;
   if (!f.purpose.trim()) e.purpose = 'Enter the loan purpose';
+  if (!f.consent) e.consent = 'The borrower must consent before any checks run';
   return e;
 }

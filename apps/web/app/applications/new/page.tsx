@@ -12,7 +12,7 @@ export default function NewApplication() {
   const router = useRouter();
   const [applicants, setApplicants] = useState<Applicant[]>([]);
   const [product, setProduct] = useState<Product>();
-  const [f, setF] = useState({ applicantId: '', amount: '', tenor: '', purpose: '' });
+  const [f, setF] = useState({ applicantId: '', amount: '', tenor: '', purpose: '', consent: false });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [serverError, setServerError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -29,14 +29,14 @@ export default function NewApplication() {
     setBusy(true); setServerError(null);
     try {
       const app = await api<Application>('/applications', { method: 'POST', body: JSON.stringify({
-        applicantId: f.applicantId, productId: product.id, amountCentavos: pesosToCentavos(f.amount), tenorMonths: Number(f.tenor), purpose: f.purpose,
+        applicantId: f.applicantId, productId: product.id, amountCentavos: pesosToCentavos(f.amount), tenorMonths: Number(f.tenor), purpose: f.purpose, consent: f.consent,
       }) });
       if (submit) await api(`/applications/${app.id}/submit`, { method: 'POST' });
       router.push(`/applications/${app.id}`);
     } catch (err) { setServerError((err as Error).message); setBusy(false); }
   }
 
-  const field = (k: keyof typeof f) => ({ value: f[k], onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value }), 'aria-invalid': !!errors[k], 'aria-describedby': errors[k] ? `${k}-err` : undefined, required: true });
+  const field = (k: 'applicantId' | 'amount' | 'tenor' | 'purpose') => ({ value: f[k], onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value }), 'aria-invalid': !!errors[k], 'aria-describedby': errors[k] ? `${k}-err` : undefined, required: true });
   const err = (k: string) => errors[k] && <p id={`${k}-err`} className="mt-1 text-xs text-red-700">{errors[k]}</p>;
 
   return (
@@ -66,6 +66,12 @@ export default function NewApplication() {
             <div className="sm:col-span-2">
               <label htmlFor="purpose" className="text-sm font-medium">Purpose<Required /></label>
               <input id="purpose" maxLength={200} placeholder="Home repair" className={inputCls} {...field('purpose')} />{err('purpose')}
+            </div>
+            <div className="sm:col-span-2">
+              <label htmlFor="consent" className="flex items-start gap-2 text-sm">
+                <input id="consent" type="checkbox" className="mt-1" checked={f.consent} onChange={(e) => setF({ ...f, consent: e.target.checked })} required aria-required aria-invalid={!!errors.consent} aria-describedby={errors.consent ? 'consent-err' : undefined} />
+                <span>The borrower consents to credit bureau, sanctions and identity checks and to processing their data for this application (consent-v1)<Required /></span>
+              </label>{err('consent')}
             </div>
             <div className="flex flex-wrap gap-2 sm:col-span-2">
               <Button type="submit" variant="primary" disabled={busy}>{busy ? 'Working…' : 'Save and submit for decision'}</Button>

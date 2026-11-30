@@ -1,10 +1,10 @@
 export type Status =
   | 'DRAFT' | 'SUBMITTED' | 'AUTO_APPROVED' | 'AUTO_DECLINED' | 'REFERRED' | 'RECOMMENDED' | 'ESCALATED'
-  | 'APPROVED' | 'DECLINED' | 'BOOKING_PENDING' | 'BOOKED' | 'DISBURSED' | 'WITHDRAWN';
+  | 'APPROVED' | 'DECLINED' | 'OFFER_ACCEPTED' | 'BOOKING_PENDING' | 'BOOKED' | 'DISBURSED' | 'WITHDRAWN';
 
 export interface Applicant { id: string; fullName: string; dateOfBirth: string; monthlyIncomeCentavos: string; employer: string; employmentMonths: number }
 export interface Product { id: string; code: string; name: string; minAmountCentavos: string; maxAmountCentavos: string; minTenorMonths: number; maxTenorMonths: number; annualRateBps: number; autoApproveLimitCentavos: string }
-export interface Application { id: string; reference: string; applicant: Applicant; product: Product; amountCentavos: string; tenorMonths: number; purpose: string; status: Status; createdAt: string; updatedAt: string }
+export interface Application { consentVersion: string | null; consentGivenAt: string | null; id: string; reference: string; applicant: Applicant; product: Product; amountCentavos: string; tenorMonths: number; purpose: string; status: Status; createdAt: string; updatedAt: string }
 export interface Decision {
   id: string; rulesetVersion: string; scorecardVersion: string; inputs: Record<string, unknown>;
   ruleResults: Array<{ code: string; name: string; outcome: 'PASS' | 'FAIL' | 'REFER'; detail: string }>;
@@ -28,3 +28,8 @@ export const OVERRIDE_REASONS: Record<string, string> = {
   REDUCED_EXPOSURE: 'Counter-offer reduces the exposure',
   OTHER: 'Other (note required)',
 };
+
+export interface Disclosure { disclosureVersion: string; principalCentavos: string; tenorMonths: number; annualRateBps: number; instalmentCentavos: string; totalInterestCentavos: string; totalRepayableCentavos: string; effectiveAnnualRateBps: number }
+export interface SignedOffer extends Disclosure { id: string; envelopeId: string; signedAt: string; documentHash: string; sentBy: Person }
+export type OfferView = { signed: false; disclosure: Disclosure } | { signed: true; offer: SignedOffer };
+export interface Checklist { allOk: boolean; items: Array<{ item: string; ok: boolean; detail: string }> }

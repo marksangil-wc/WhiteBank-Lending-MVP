@@ -1,5 +1,5 @@
 import { Transform } from 'class-transformer';
-import { IsInt, IsNotEmpty, IsString, IsUUID, Matches, MaxLength, Min } from 'class-validator';
+import { Equals, IsInt, IsNotEmpty, IsString, IsUUID, Matches, MaxLength, Min } from 'class-validator';
 
 export class CreateApplicationDto {
   @IsUUID() applicantId!: string;
@@ -9,4 +9,6 @@ export class CreateApplicationDto {
   @IsInt() @Min(1) tenorMonths!: number;
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString() @IsNotEmpty({ message: 'purpose is required' }) @MaxLength(200) purpose!: string;
+  /** The borrower agreed to the credit, sanctions and data-processing checks (PRD INT-006, CMP-001). */
+  @Equals(true, { message: 'borrower consent is required before any checks run' }) consent!: boolean;
 }

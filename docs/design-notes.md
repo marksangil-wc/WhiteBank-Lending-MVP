@@ -23,14 +23,16 @@ main question is whether the platform can be trusted with real lending decisions
 **Scope (in).** Seeded personal loan product (₱20k–₱500k, 6–36 months, 24% p.a.); application capture and
 validation; policy rules → scorecard → bands with reason codes and a stored decision record; referral review,
 counter-offer and overrides; authority limits and escalation; two-person booking into a simulated core with an
-exact schedule; idempotent disbursement; case history; failure handling for bureau, AML, core and payments.
+exact schedule; idempotent disbursement; case history; borrower consent; offer disclosure (monthly payment,
+effective rate, total interest, total payable) with a simulated e-signature bound to the terms; a pre-booking checklist; failure handling for bureau, AML, core and payments.
 
 **Success criteria.** F1 and F2 run end to end in the UI; every role boundary, authority limit and maker-checker
 rule holds when the UI is bypassed (tested against the API); any decision can be reproduced from its record;
 the schedule sums exactly to principal + interest; repeated or concurrent booking never creates a second
 loan; a provider outage never declines or double-books a loan.
 
-**Deferred from the PRD (explicitly).** Borrower app and self-service (SS), e-signature and offer acceptance,
+**Deferred from the PRD (explicitly).** Borrower app and self-service (SS) — the borrower's consent and e-signature are
+recorded by staff and a simulated provider instead,
 documents and OCR (DOC, INT-008), collateral and secured loans (COL), collections (CLX), reporting (RPT),
 notifications (NTF), product configurator UI and versioned maker-checker config (PC, P1), multi-tenancy,
 real SSO/MFA, AI/ML scoring beyond a points scorecard (AIS), champion/challenger, staged disbursement,
@@ -47,6 +49,7 @@ withdrawal and expiry (WF-012, the statuses exist but no endpoint), a separate K
 | A5 | **A provider outage at submit refers the case** (`BUREAU_UNAVAILABLE` / `AML_UNAVAILABLE`); it never auto-declines. |
 | A6 | **Booked terms**: auto-approved → requested amount and tenor; referred → latest approval's terms; the rate is the one the decision used (from the decision record), not today's product rate. No fees; disbursed amount = principal. First due date one month after prepare; due day capped at 28. |
 | A7 | **Demo sign-in** (pick a seeded user, no password) is acceptable for a challenge MVP; the PRD reuses WhiteBank backoffice SSO in production. |
+| A8 | **Borrower actions by staff**: with no borrower app in scope, the officer records consent at capture and sends the offer; the simulated e-signature provider signs on the borrower's behalf. The signature is bound to a SHA-256 of the exact disclosure. |
 
 ---
 
@@ -60,7 +63,8 @@ Joel Reyes, freelancer, ₱45,000/month income, thin bureau file (1 tradeline), 
 | 2 | System | Sanctions screen + bureau pull (simulated), rules, scorecard | Outcome REFERRED; score 625 (grade D); reasons `THIN_FILE`, `SCORE_IN_REFER_BAND`; decision record stores inputs + `ruleset-v1`/`scorecard-v1`; reproduce returns the same outcome |
 | 3 | Loan officer | Recommends a counter-offer of ₱120,000 / 36 months with a note | Counter-offer outside product limits → 400; an approver cannot recommend (403) |
 | 4 | Approver (Ana, ₱150k) | Approves the counter-offer | Officer cannot approve (403); the preparer cannot decide their own recommendation; at ₱200k Ana gets `403 AUTHORITY_EXCEEDED` and can only escalate to Sam |
-| 5 | Ops (Oscar) | Prepares the booking | Only approved cases; approver/officer get 403 |
+| 4b | Loan officer | Sends the offer for e-signature | Disclosure shows ₱4,707.94/month, effective rate, totals; booking impossible until signed; e-sign outage leaves the case unchanged and a retry signs once |
+| 5 | Ops (Oscar) | Prepares the booking (pre-booking checklist must pass) | Only approved cases; approver/officer get 403 |
 | 6 | Ops (Olive) | Confirms → loan booked in the simulated core | Oscar cannot confirm his own booking (403); loan principal ₱120,000 (approved, not requested); 36 schedule lines summing exactly to principal + interest |
 | 7 | Ops | Disburses | Exactly one payout; a repeat returns the original; reconciliation shows all checks passing; history lists every step with actor and time |
 
@@ -134,8 +138,9 @@ stateDiagram-v2
   RECOMMENDED --> ESCALATED: approver above authority
   ESCALATED --> APPROVED: higher approver
   ESCALATED --> DECLINED: higher approver
-  AUTO_APPROVED --> BOOKING_PENDING: ops prepares
-  APPROVED --> BOOKING_PENDING: ops prepares
+  AUTO_APPROVED --> OFFER_ACCEPTED: officer sends offer, borrower e-signs (simulated)
+  APPROVED --> OFFER_ACCEPTED: officer sends offer, borrower e-signs (simulated)
+  OFFER_ACCEPTED --> BOOKING_PENDING: ops prepares (checklist must pass)
   BOOKING_PENDING --> BOOKED: second ops user confirms (core books)
   BOOKED --> DISBURSED: ops disburses
 ```
@@ -151,6 +156,8 @@ state) and writes an `ActivityEvent` with actor, from, to, time and payload in t
 | `applications` | create | status, `version` column, amounts in centavos |
 | `decision_records` | submit | immutable; inputs (incl. bureau/AML snapshot and as-of date), versions, rule results, score, outcome, reason codes |
 | `recommendations` / `approvals` | review | preparer and decider, override code, approved terms |
+| `applications.consent*` | create | consent version and time; creation is refused without it |
+| `offers` | offer accepted | signed terms, disclosure (instalment, effective rate, totals), document hash, envelope id |
 | `booking_requests` | prepare | approved terms, first due date, payout account, preparer (one per case) |
 | `loan_accounts` + `schedule_lines` | confirm | unique on `applicationId` and `bookingIdempotencyKey`; schedule copied from the core |
 | `disbursements` | disburse | unique on `loanAccountId` and `idempotencyKey` |
@@ -253,6 +260,8 @@ in shadow mode first (PRD AIS-006).
 
 ## Appendix: how to verify
 
-- `pnpm test`: 122 API tests (unit + integration against a real embedded PostgreSQL) and 17 web tests.
+- `pnpm test`: 133 API tests (unit + integration against a real embedded PostgreSQL) and 18 web tests.
+- F1 as in the PRD: Maria, ₱150,000 / 24 months → score 742 (A), auto-approved → offer ₱7,930.66/month signed →
+  checklist passes → booked by two operations users → ₱150,000 disbursed; reconciliation all passing.
 - Rule-to-test map: section 5. Demo script: `README.md`.
 - `GET /applications/:id/reconciliation` cross-checks status, decision, approval, loan account, schedule and payout.

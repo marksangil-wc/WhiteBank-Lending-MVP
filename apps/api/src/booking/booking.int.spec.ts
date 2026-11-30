@@ -22,12 +22,14 @@ describe('Booking and disbursement API (integration)', () => {
   async function autoApproved() {
     const [a, p] = await Promise.all([h.applicant('Maria Santos'), h.product()]);
     const { body } = await http().post('/applications').set(as(officer))
-      .send({ applicantId: a.id, productId: p.id, amountCentavos: PHP(150_000), tenorMonths: 24, purpose: 'Renovation' }).expect(201);
+      .send({ applicantId: a.id, productId: p.id, amountCentavos: PHP(150_000), tenorMonths: 24, purpose: 'Renovation', consent: true }).expect(201);
     await http().post(`/applications/${body.id}/submit`).set(as(officer)).expect(201);
     return body.id as string;
   }
+  const acceptOffer = (id: string) => http().post(`/applications/${id}/offer/accept`).set(as(officer));
   async function prepared() {
     const id = await autoApproved();
+    await acceptOffer(id).expect(201);
     await http().post(`/applications/${id}/booking/prepare`).set(as(ops)).expect(201);
     return id;
   }
@@ -57,16 +59,18 @@ describe('Booking and disbursement API (integration)', () => {
     expect(rec.body.checks.length).toBeGreaterThanOrEqual(8);
 
     const detail = await http().get(`/applications/${id}`).set(as(ops));
-    expect(detail.body.activity.map((e: { action: string }) => e.action).slice(-3)).toEqual(['BOOKING_PREPARED', 'LOAN_BOOKED', 'FUNDS_DISBURSED']);
+    expect(detail.body.activity.map((e: { action: string }) => e.action).slice(-4)).toEqual(['OFFER_SIGNED', 'BOOKING_PREPARED', 'LOAN_BOOKED', 'FUNDS_DISBURSED']);
   });
 
   it('F2: books the approved counter-offer amount, not the requested amount', async () => {
     const [a, p] = await Promise.all([h.applicant('Joel Reyes'), h.product()]);
     const { body } = await http().post('/applications').set(as(officer))
-      .send({ applicantId: a.id, productId: p.id, amountCentavos: PHP(200_000), tenorMonths: 36, purpose: 'Tuition' }).expect(201);
+      .send({ applicantId: a.id, productId: p.id, amountCentavos: PHP(200_000), tenorMonths: 36, purpose: 'Tuition', consent: true }).expect(201);
     await http().post(`/applications/${body.id}/submit`).set(as(officer)).expect(201);
     await http().post(`/applications/${body.id}/recommend`).set(as(officer)).send({ action: 'COUNTER_OFFER', counterAmountCentavos: PHP(120_000), counterTenorMonths: 36 }).expect(201);
     await http().post(`/applications/${body.id}/decide`).set(as(approver)).send({ decision: 'APPROVE' }).expect(201);
+    const offer = await acceptOffer(body.id).expect(201);
+    expect(offer.body.offer).toMatchObject({ principalCentavos: PHP(120_000), tenorMonths: 36 });
     await http().post(`/applications/${body.id}/booking/prepare`).set(as(ops)).expect(201);
     const b = await confirm(body.id, randomUUID()).expect(201);
     expect(b.body.loanAccount).toMatchObject({ principalCentavos: PHP(120_000), tenorMonths: 36 });
@@ -78,6 +82,7 @@ describe('Booking and disbursement API (integration)', () => {
     const product = await h.product();
     await h.ds.getRepository(LoanProduct).update({ id: product.id }, { annualRateBps: 3600 });
     try {
+      expect((await acceptOffer(id).expect(201)).body.offer.annualRateBps).toBe(2400);
       await http().post(`/applications/${id}/booking/prepare`).set(as(ops)).expect(201);
       const b = await confirm(id, randomUUID()).expect(201);
       expect(b.body.loanAccount.annualRateBps).toBe(2400);
@@ -111,7 +116,7 @@ describe('Booking and disbursement API (integration)', () => {
     it('operations cannot book a case that is not approved (it is not even visible)', async () => {
       const [a, p] = await Promise.all([h.applicant('Joel Reyes'), h.product()]);
       const { body } = await http().post('/applications').set(as(officer))
-        .send({ applicantId: a.id, productId: p.id, amountCentavos: PHP(200_000), tenorMonths: 36, purpose: 'x' }).expect(201);
+        .send({ applicantId: a.id, productId: p.id, amountCentavos: PHP(200_000), tenorMonths: 36, purpose: 'x', consent: true }).expect(201);
       await http().post(`/applications/${body.id}/submit`).set(as(officer)).expect(201);
       await http().post(`/applications/${body.id}/booking/prepare`).set(as(ops)).expect(404);
     });
@@ -121,6 +126,7 @@ describe('Booking and disbursement API (integration)', () => {
     });
     it('confirming before preparing is refused', async () => {
       const id = await autoApproved();
+      await acceptOffer(id).expect(201);
       await confirm(id, randomUUID()).expect(409);
     });
   });

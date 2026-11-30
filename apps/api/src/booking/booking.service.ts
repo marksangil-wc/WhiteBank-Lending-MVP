@@ -6,12 +6,13 @@ import { DataSource, EntityManager } from 'typeorm';
 import {
   CORE_BANKING_PORT, CoreBankingPort, CoreBookingResult, DISBURSEMENT_PORT, DisbursementPort, ProviderUnavailableError,
 } from '@whitebank/contracts';
-import { Application, Approval, BookingRequest, DecisionRecord, Disbursement, LoanAccount, ScheduleLine, User } from '../entities';
+import { Application, Approval, BookingRequest, DecisionRecord, Disbursement, LoanAccount, Offer, ScheduleLine, User } from '../entities';
 import { AuthUser } from '../auth/auth.guard';
 import { isUniqueViolation } from '../db/errors';
 import { ApplicationsService } from '../applications/applications.service';
 import { firstDueDateFor } from '../money/dates';
 import { WorkflowService } from '../workflow/workflow.service';
+import { approvedTerms, decidedRateBps } from '../offers/terms';
 
 const KEY_RE = /^[A-Za-z0-9-]{8,100}$/;
 
@@ -30,10 +31,14 @@ export class BookingService {
     await this.apps.getVisible(id, user);
     return this.ds.transaction(async (m) => {
       const app = await this.lock(m, id);
-      if (!['AUTO_APPROVED', 'APPROVED'].includes(app.status)) throw new ConflictException(`Case is ${app.status}; only approved cases can be booked`);
-      const terms = await this.approvedTerms(m, app);
+      if (app.status !== 'OFFER_ACCEPTED') throw new ConflictException(`Case is ${app.status}; the borrower must accept the offer before booking`);
+      const list = await this.buildChecklist(m, app);
+      if (!list.allOk) {
+        throw new ConflictException({ statusCode: 409, error: 'CHECKLIST_FAILED', message: `Pre-booking checklist failed: ${list.items.filter((i) => !i.ok).map((i) => i.item).join('; ')}` });
+      }
+      const offer = await m.findOneOrFail(Offer, { where: { applicationId: id } });
       const req = await m.save(BookingRequest, m.create(BookingRequest, {
-        applicationId: id, ...terms, annualRateBps: await this.decidedRateBps(m, id),
+        applicationId: id, principalCentavos: offer.principalCentavos, tenorMonths: offer.tenorMonths, annualRateBps: offer.annualRateBps,
         firstDueDate: firstDueDateFor(today), destinationAccount: `SIM-CASA-${app.applicant.id.slice(0, 8).toUpperCase()}`,
         preparedBy: { id: user.id } as User,
       }));
@@ -152,6 +157,33 @@ export class BookingService {
     }
   }
 
+  /** Pre-booking checklist (PRD BKG-001): shown to operations and enforced by prepare. */
+  async checklist(id: string, user: AuthUser) {
+    const app = await this.apps.getVisible(id, user);
+    return this.buildChecklist(this.ds.manager, app);
+  }
+
+  private async buildChecklist(m: EntityManager, app: Application) {
+    const id = app.id;
+    const decision = await m.findOne(DecisionRecord, { where: { application: { id } }, order: { createdAt: 'DESC' } });
+    const approval = await m.findOne(Approval, { where: { application: { id }, decision: 'APPROVED' }, order: { createdAt: 'DESC' } });
+    const offer = await m.findOne(Offer, { where: { applicationId: id } });
+    const terms = await approvedTerms(m, app);
+    const rate = decision ? await decidedRateBps(m, id) : null;
+    const items = [
+      { item: 'Consent recorded', ok: !!app.consentGivenAt, detail: app.consentVersion ?? 'missing' },
+      { item: 'Decision record stored', ok: !!decision, detail: decision ? `${decision.outcome} (${decision.rulesetVersion})` : 'missing' },
+      { item: 'Approved (automatically or by an approver)', ok: decision?.outcome === 'AUTO_APPROVE' || !!approval, detail: approval ? 'approver' : decision?.outcome ?? '—' },
+      { item: 'Offer signed by the borrower', ok: !!offer, detail: offer ? offer.envelopeId : 'not signed' },
+      {
+        item: 'Signed terms match the approval and decided rate',
+        ok: !!offer && offer.principalCentavos === terms.principalCentavos && offer.tenorMonths === terms.tenorMonths && offer.annualRateBps === rate,
+        detail: offer ? `${offer.principalCentavos} / ${offer.tenorMonths} mo / ${offer.annualRateBps} bps` : '—',
+      },
+    ];
+    return { allOk: items.every((i) => i.ok), items };
+  }
+
   /** Loan account, schedule and disbursement for a booked case (any role that can see the case). */
   async loanAccount(id: string, user: AuthUser) {
     await this.apps.getVisible(id, user);
@@ -174,11 +206,13 @@ export class BookingService {
     const booked = ['BOOKED', 'DISBURSED'].includes(app.status);
     checks.push({ check: 'Loan account matches status', ok: booked === !!account, detail: account ? account.accountNumber : 'none' });
     if (account) {
-      const terms = await this.approvedTerms(this.ds.manager, app);
+      const terms = await approvedTerms(this.ds.manager, app);
       checks.push({ check: 'Booked principal equals approved amount', ok: terms.principalCentavos === account.principalCentavos, detail: `${account.principalCentavos} vs ${terms.principalCentavos}` });
       checks.push({ check: 'Booked tenor equals approved tenor', ok: terms.tenorMonths === account.tenorMonths, detail: `${account.tenorMonths} vs ${terms.tenorMonths} months` });
-      const rate = await this.decidedRateBps(this.ds.manager, id);
+      const rate = await decidedRateBps(this.ds.manager, id);
       checks.push({ check: 'Booked rate equals the rate the decision used', ok: rate === account.annualRateBps, detail: `${account.annualRateBps} vs ${rate} bps` });
+      const offer = await this.ds.getRepository(Offer).findOne({ where: { applicationId: id } });
+      checks.push({ check: 'Loan account matches the signed offer', ok: !!offer && offer.principalCentavos === account.principalCentavos && offer.tenorMonths === account.tenorMonths && offer.annualRateBps === account.annualRateBps && offer.totalInterestCentavos === account.totalInterestCentavos, detail: offer ? offer.envelopeId : 'no signed offer' });
       const req = await this.ds.getRepository(BookingRequest).findOne({ where: { applicationId: id } });
       checks.push({ check: 'Loan account matches the prepared booking', ok: !!req && req.principalCentavos === account.principalCentavos && req.tenorMonths === account.tenorMonths && req.annualRateBps === account.annualRateBps, detail: req ? 'principal, tenor, rate' : 'no booking request' });
       const lines = await this.ds.getRepository(ScheduleLine).find({ where: { loanAccount: { id: account.id } } });
@@ -195,21 +229,9 @@ export class BookingService {
     return { status: app.status, allOk: checks.every((c) => c.ok), checks };
   }
 
-  private async approvedTerms(m: EntityManager, app: Application) {
-    if (app.status === 'AUTO_APPROVED' || !(await m.count(Approval, { where: { application: { id: app.id }, decision: 'APPROVED' } }))) {
-      return { principalCentavos: app.amountCentavos, tenorMonths: app.tenorMonths };
-    }
-    const a = await m.findOneOrFail(Approval, { where: { application: { id: app.id }, decision: 'APPROVED' }, order: { createdAt: 'DESC' } });
-    return { principalCentavos: a.approvedAmountCentavos, tenorMonths: a.approvedTenorMonths };
-  }
 
-  /** The rate the automated decision (and its DTI check) was based on, from the stored decision inputs. */
-  private async decidedRateBps(m: EntityManager, id: string): Promise<number> {
-    const d = await m.findOneOrFail(DecisionRecord, { where: { application: { id } }, order: { createdAt: 'DESC' } });
-    const bps = (d.inputs as { annualRateBps?: unknown }).annualRateBps;
-    if (typeof bps !== 'number' || !Number.isInteger(bps)) throw new ConflictException('Decision record has no rate; cannot book');
-    return bps;
-  }
+
+
 
   private async replayBooking(id: string, key: string) {
     const account = await this.ds.getRepository(LoanAccount).findOne({ where: { applicationId: id } });

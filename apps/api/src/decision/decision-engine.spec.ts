@@ -10,16 +10,16 @@ const base = (over: Partial<DecisionInputs> = {}): DecisionInputs => ({
   tenorMonths: 24,
   annualRateBps: 2400,
   autoApproveLimitCentavos: PHP(200_000),
-  bureau: { bureauScore: 742, tradelines: 8, existingDefault: false, monthlyDebtCentavos: PHP(8_000) },
+  bureau: { bureauScore: 702, tradelines: 8, existingDefault: false, monthlyDebtCentavos: PHP(8_000) },
   aml: { sanctionsHit: false, watchlist: [] },
   ...over,
 });
 
 describe('decide — outcomes', () => {
-  it('F1 Maria: auto-approves a prime applicant with no reason codes', () => {
+  it('F1 Maria: auto-approves at score 742 (grade A), as in the PRD, with no reason codes', () => {
     const r = decide(base());
     expect(r.outcome).toBe('AUTO_APPROVE');
-    expect(r.score).toBe(782);
+    expect(r.score).toBe(742);
     expect(r.grade).toBe('A');
     expect(r.reasonCodes).toEqual([]);
     expect(r.rulesetVersion).toBe(RULESET_VERSION);
@@ -54,7 +54,7 @@ describe('decide — outcomes', () => {
   });
 
   it('declines an existing default', () => {
-    const r = decide(base({ bureau: { bureauScore: 742, tradelines: 8, existingDefault: true, monthlyDebtCentavos: PHP(8_000) } }));
+    const r = decide(base({ bureau: { bureauScore: 702, tradelines: 8, existingDefault: true, monthlyDebtCentavos: PHP(8_000) } }));
     expect(r.outcome).toBe('AUTO_DECLINE');
     expect(r.reasonCodes.map((c) => c.code)).toEqual(['EXISTING_DEFAULT']);
   });

@@ -19,11 +19,23 @@ describe('Applications API (integration)', () => {
   async function draft(name: string, amount: number, tenor: number, token = officer) {
     const [a, p] = await Promise.all([h.applicant(name), h.product()]);
     const r = await http().post('/applications').set('Authorization', `Bearer ${token}`)
-      .send({ applicantId: a.id, productId: p.id, amountCentavos: PHP(amount), tenorMonths: tenor, purpose: 'Home repair' });
+      .send({ applicantId: a.id, productId: p.id, amountCentavos: PHP(amount), tenorMonths: tenor, purpose: 'Home repair', consent: true });
     return r;
   }
 
   describe('create', () => {
+    it('rejects an application without borrower consent, and records consent when given', async () => {
+      const [a, p] = await Promise.all([h.applicant('Maria Santos'), h.product()]);
+      const base = { applicantId: a.id, productId: p.id, amountCentavos: PHP(150_000), tenorMonths: 24, purpose: 'Repair' };
+      for (const consent of [undefined, false, 'yes']) {
+        const r = await http().post('/applications').set('Authorization', `Bearer ${officer}`).send({ ...base, consent }).expect(400);
+        expect(JSON.stringify(r.body.message)).toMatch(/consent/);
+      }
+      const ok = await http().post('/applications').set('Authorization', `Bearer ${officer}`).send({ ...base, consent: true }).expect(201);
+      expect(ok.body).toMatchObject({ consentVersion: 'consent-v1' });
+      expect(ok.body.consentGivenAt).toBeTruthy();
+    });
+
     it('creates a DRAFT and logs who created it', async () => {
       const r = await draft('Maria Santos', 150_000, 24).then((x) => x.body);
       expect(r.status).toBe('DRAFT');
@@ -51,7 +63,7 @@ describe('Applications API (integration)', () => {
     it('regression: rejects a purpose of only spaces', async () => {
       const [a, p] = await Promise.all([h.applicant('Maria Santos'), h.product()]);
       const r = await http().post('/applications').set('Authorization', `Bearer ${officer}`)
-        .send({ applicantId: a.id, productId: p.id, amountCentavos: PHP(150_000), tenorMonths: 24, purpose: '    ' }).expect(400);
+        .send({ applicantId: a.id, productId: p.id, amountCentavos: PHP(150_000), tenorMonths: 24, purpose: '    ', consent: true }).expect(400);
       expect(JSON.stringify(r.body.message)).toMatch(/purpose is required/);
     });
 
@@ -59,7 +71,7 @@ describe('Applications API (integration)', () => {
       const [a, p] = await Promise.all([h.applicant('Maria Santos'), h.product()]);
       for (const amountCentavos of ['150000.5', '-100', '1e7']) {
         await http().post('/applications').set('Authorization', `Bearer ${officer}`)
-          .send({ applicantId: a.id, productId: p.id, amountCentavos, tenorMonths: 24, purpose: 'x' }).expect(400);
+          .send({ applicantId: a.id, productId: p.id, amountCentavos, tenorMonths: 24, purpose: 'x', consent: true }).expect(400);
       }
     });
 
@@ -78,8 +90,8 @@ describe('Applications API (integration)', () => {
       const { id } = (await draft('Maria Santos', 150_000, 24)).body;
       const s = await http().post(`/applications/${id}/submit`).set('Authorization', `Bearer ${officer}`).expect(201);
       expect(s.body.application.status).toBe('AUTO_APPROVED');
-      expect(s.body.decision).toMatchObject({ outcome: 'AUTO_APPROVE', rulesetVersion: 'ruleset-v1', score: 782 });
-      expect(s.body.decision.inputs.bureau.bureauScore).toBe(742);
+      expect(s.body.decision).toMatchObject({ outcome: 'AUTO_APPROVE', rulesetVersion: 'ruleset-v1', score: 742, grade: 'A' });
+      expect(s.body.decision.inputs.bureau.bureauScore).toBe(702);
 
       const rep = await http().get(`/applications/${id}/decisions/${s.body.decision.id}/reproduce`).set('Authorization', `Bearer ${officer}`).expect(200);
       expect(rep.body.reproducible).toBe(true);
@@ -135,9 +147,11 @@ describe('Applications API (integration)', () => {
       expect(list.body.find((a: { id: string }) => a.id === id)).toBeUndefined();
     });
 
-    it('shows an auto-approved case to operations for booking', async () => {
+    it('shows a case to operations only once the borrower has accepted the offer', async () => {
       const { id } = (await draft('Maria Santos', 150_000, 24)).body;
       await http().post(`/applications/${id}/submit`).set('Authorization', `Bearer ${officer}`).expect(201);
+      await http().get(`/applications/${id}`).set('Authorization', `Bearer ${ops}`).expect(404);
+      await http().post(`/applications/${id}/offer/accept`).set('Authorization', `Bearer ${officer}`).expect(201);
       await http().get(`/applications/${id}`).set('Authorization', `Bearer ${ops}`).expect(200);
     });
 

@@ -56,7 +56,21 @@ export interface DisbursementPort {
   disburse(req: DisbursementRequest): Promise<DisbursementResult>;
 }
 
+export interface ESignatureRequest {
+  idempotencyKey: string; applicationId: string; signerName: string;
+  /** SHA-256 of the disclosure the borrower signs, so the signature is bound to these exact terms. */
+  documentHash: string;
+}
+export interface ESignatureResult {
+  envelopeId: string; signedAt: string; documentHash: string; source: 'SIMULATED_ESIGN';
+}
+export interface ESignaturePort {
+  /** Sends the offer for signature. The simulator signs on the borrower's behalf at once. */
+  requestSignature(req: ESignatureRequest): Promise<ESignatureResult>;
+}
+
 export const BUREAU_PORT = Symbol('BUREAU_PORT');
+export const ESIGN_PORT = Symbol('ESIGN_PORT');
 export const KYC_AML_PORT = Symbol('KYC_AML_PORT');
 export const CORE_BANKING_PORT = Symbol('CORE_BANKING_PORT');
 export const DISBURSEMENT_PORT = Symbol('DISBURSEMENT_PORT');
@@ -65,5 +79,5 @@ export type Role = 'LOAN_OFFICER' | 'APPROVER' | 'LOAN_OPERATIONS';
 
 export type ApplicationStatus =
   | 'DRAFT' | 'SUBMITTED' | 'AUTO_APPROVED' | 'AUTO_DECLINED' | 'REFERRED'
-  | 'RECOMMENDED' | 'ESCALATED' | 'APPROVED' | 'DECLINED'
+  | 'RECOMMENDED' | 'ESCALATED' | 'APPROVED' | 'DECLINED' | 'OFFER_ACCEPTED'
   | 'BOOKING_PENDING' | 'BOOKED' | 'DISBURSED' | 'WITHDRAWN';

@@ -8,6 +8,7 @@ type Mode = 'ok' | 'outage' | 'timeout';
 const PROVIDERS = [
   { key: 'bureau', name: 'Credit bureau', note: 'Outage or timeout at submit → case is referred to manual review, never declined.' },
   { key: 'kycAml', name: 'KYC / AML screening', note: 'Outage or timeout at submit → case is referred.' },
+  { key: 'esign', name: 'E-signature', note: 'Outage → offer not signed, case unchanged. Timeout → signed but the reply is lost; a retry records the same envelope once.' },
   { key: 'core', name: 'Core banking', note: 'Outage → nothing booked. Timeout → booked in the core but the reply is lost. Retry is safe either way.' },
   { key: 'disbursement', name: 'Disbursement', note: 'Timeout → payment sent but the reply is lost. Retry pays out once.' },
 ] as const;
@@ -25,7 +26,7 @@ export default function Simulation() {
     <Shell>
       <p className="text-xs font-bold uppercase tracking-widest text-amber-700">Demo controls</p>
       <h1 className="mb-1 text-2xl font-extrabold text-ink-800">Simulated services</h1>
-      <p className="mb-4 max-w-2xl text-sm">Every external provider in this MVP is a simulation behind its own interface. Use these switches to show failure handling. They affect all users of this server and reset on restart.</p>
+      <p className="mb-4 max-w-2xl text-sm">Only loan operations users can change these switches. Every external provider in this MVP is a simulation behind its own interface. Use these switches to show failure handling. They affect all users of this server and reset on restart.</p>
       {error && <Alert>{error}</Alert>}
       <div className="grid max-w-3xl gap-3">
         {modes && PROVIDERS.map((p) => (

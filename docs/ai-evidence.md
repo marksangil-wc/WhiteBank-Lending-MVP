@@ -50,6 +50,6 @@ wrong.** The test was corrected, not the code. Five property tests now check, fo
 
 ## Limitations of this evidence
 
-Verification is by automated tests (122 API, 17 web), one independent calculation, an independent multi-agent code review, and manual browser walks of F2,
+Verification is by automated tests (133 API, 18 web), one independent calculation, an independent multi-agent code review, and manual browser walks of F2,
 the failure retry and phone layout; there is no human code review or load test. The concurrency tests prove
 behaviour on one PostgreSQL instance only. The AI session transcript is the full record; this page summarises it.

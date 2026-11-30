@@ -22,6 +22,8 @@ export class BookingController {
     return this.svc.disburse(id, key, r.user);
   }
 
+  @Get('booking/checklist') checklist(@Param('id', ParseUUIDPipe) id: string, @Req() r: Req) { return this.svc.checklist(id, r.user); }
+
   @Get('loan-account') loanAccount(@Param('id', ParseUUIDPipe) id: string, @Req() r: Req) { return this.svc.loanAccount(id, r.user); }
 
   @Get('reconciliation') reconcile(@Param('id', ParseUUIDPipe) id: string, @Req() r: Req) { return this.svc.reconcile(id, r.user); }

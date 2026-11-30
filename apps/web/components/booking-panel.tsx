@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { api, ApiError } from '@/lib/api';
 import { peso } from '@/lib/money';
 import { clearIdempotencyKey, idempotencyKey, type SessionUser } from '@/lib/session';
-import type { Application, Disbursement, LoanAccount, Reconciliation, ScheduleLine } from '@/lib/types';
+import type { Application, Checklist, Disbursement, LoanAccount, Reconciliation, ScheduleLine } from '@/lib/types';
 import { Alert, Button, Card, ConfirmDialog } from './ui';
 
 type Action = 'prepare' | 'confirm' | 'disburse';
@@ -14,11 +14,18 @@ export function BookingPanel({ app: a, user, onChange }: { app: Application; use
   const [pending, setPending] = useState<Action | null>(null);
   const [busy, setBusy] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [checklist, setChecklist] = useState<Checklist | null>(null);
   const [msg, setMsg] = useState<{ tone: 'error' | 'warn' | 'ok'; text: string } | null>(null);
   const ops = user.role === 'LOAN_OPERATIONS';
   const booked = a.status === 'BOOKED' || a.status === 'DISBURSED';
 
   const loadBooked = useCallback(async () => {
+    if (a.status === 'OFFER_ACCEPTED') {
+      try { setChecklist(await api<Checklist>(`/applications/${a.id}/booking/checklist`)); setLoadError(null); }
+      catch (e) { setLoadError(`Could not load the pre-booking checklist: ${(e as Error).message}`); }
+      return;
+    }
+    setChecklist(null);
     if (!booked) return;
     try {
       const [acc, rec] = await Promise.all([
@@ -29,7 +36,7 @@ export function BookingPanel({ app: a, user, onChange }: { app: Application; use
     } catch (e) {
       setLoadError(`Could not load the loan account: ${(e as Error).message}`);
     }
-  }, [a.id, booked]);
+  }, [a.id, a.status, booked]);
   useEffect(() => { loadBooked(); }, [loadBooked, a.status]);
 
   async function run() {
@@ -55,11 +62,11 @@ export function BookingPanel({ app: a, user, onChange }: { app: Application; use
     } finally { setBusy(false); }
   }
 
-  const showOpsActions = ops && ['AUTO_APPROVED', 'APPROVED', 'BOOKING_PENDING', 'BOOKED'].includes(a.status);
+  const showOpsActions = ops && ['OFFER_ACCEPTED', 'BOOKING_PENDING', 'BOOKED'].includes(a.status);
   if (!showOpsActions && !booked) return null;
 
   const confirmCopy: Record<Action, { title: string; body: string; label: string }> = {
-    prepare: { title: 'Prepare booking?', body: 'This fixes the approved terms and repayment start date. A different operations user must confirm.', label: 'Prepare' },
+    prepare: { title: 'Prepare booking?', body: 'This fixes the signed offer terms and repayment start date. A different operations user must confirm.', label: 'Prepare' },
     confirm: { title: 'Book this loan in core banking?', body: 'This creates the loan account and repayment schedule in core banking (simulated). It is safe to retry if it fails.', label: 'Book loan' },
     disburse: { title: 'Disburse funds?', body: 'This sends the principal to the borrower’s account (simulated payment). It pays out once, even if retried.', label: 'Disburse' },
   };
@@ -69,9 +76,15 @@ export function BookingPanel({ app: a, user, onChange }: { app: Application; use
       <div className="grid gap-3">
         {msg && <Alert tone={msg.tone}>{msg.text}</Alert>}
         {loadError && <Alert>{loadError} <button className="ml-1 font-bold underline" onClick={() => loadBooked()}>Try again</button></Alert>}
+        {checklist && (
+          <div>
+            <h3 className="mb-1 text-xs font-bold uppercase tracking-wider">Pre-booking checklist {checklist.allOk ? <span className="text-emerald-700">· all passed</span> : <span className="text-red-700">· not ready</span>}</h3>
+            <ul className="space-y-0.5 text-sm">{checklist.items.map((c) => <li key={c.item}><span className={c.ok ? 'text-emerald-700' : 'text-red-700'}>{c.ok ? '✓' : '✗'}</span> {c.item} <span className="text-xs text-slate-500">({c.detail})</span></li>)}</ul>
+          </div>
+        )}
         {showOpsActions && (
           <div className="flex flex-wrap items-center gap-2">
-            {(a.status === 'AUTO_APPROVED' || a.status === 'APPROVED') && <Button variant="primary" onClick={() => setPending('prepare')}>Prepare booking</Button>}
+            {a.status === 'OFFER_ACCEPTED' && <Button variant="primary" disabled={!checklist?.allOk} onClick={() => setPending('prepare')}>Prepare booking</Button>}
             {a.status === 'BOOKING_PENDING' && <><Button variant="primary" onClick={() => setPending('confirm')}>Confirm and book loan</Button><span className="text-xs">Must be a different operations user from the one who prepared it.</span></>}
             {a.status === 'BOOKED' && <Button variant="primary" onClick={() => setPending('disburse')}>Disburse funds</Button>}
           </div>

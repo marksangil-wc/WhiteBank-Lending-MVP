@@ -20,6 +20,7 @@ main question is whether the platform can be trusted with real lending decisions
 | Loan operations | Book and pay out exactly once, with a second person checking |
 | Compliance (read-only role) | Sees every case; reviews AML escalations raised automatically on sanctions hits |
 | Branch officer | Capture assisted applications, scan the payslip, confirm verified income (PRD F3) |
+| Collector (F7) | Work delinquent loans: calls and promises within contact rules, propose restructures and write-offs |
 | Credit risk (two users) | Change policy thresholds safely: draft, test, second-user approval, shadow, live, kill switch (PRD F8) |
 
 **Scope (in).** Seeded personal loan product (₱20k–₱500k, 6–36 months, 24% p.a.); application capture and
@@ -39,10 +40,12 @@ documents and OCR (DOC, INT-008), collateral and secured loans (COL), collection
 notifications (NTF), product configurator UI and versioned maker-checker config (PC, P1), multi-tenancy,
 real SSO/MFA, AI/ML scoring beyond a points scorecard (AIS), champion/challenger, staged disbursement,
 expiry (WF-012; withdrawal is implemented), a separate KYC check (only sanctions screening).
-From the PRD flows: F1, F2, F3, F6 and F8 are implemented; F4 (email/file intake with OCR), F5 (secured home loan
-through committee) and F7 (collections and restructuring) are deferred: they need intake batching, collateral and
-committee voting, and loan servicing, all outside a personal-loan application-to-booking slice. F3 has no pre-fill
-from core (applicants are seeded core customers) and F8 changes policy thresholds, not an ML model.
+All eight PRD flows (F1–F8) are implemented. F1, F2, F3, F6 and F8 are the core slice; F4 (file intake), F5 (secured
+home loan through credit committee) and F7 (collections and restructuring) were added afterwards as separate tracks —
+see `docs/tracks/` for their details, assumptions and limitations. Simplifications: F3 has no pre-fill from core
+(applicants are seeded core customers); F4 takes a CSV upload, not a live mailbox; F5 supports one condo collateral
+and a three-approver committee; F7 runs on a simulated servicing feed with demo controls and on-demand jobs (no
+scheduler); F8 changes policy thresholds, not an ML model.
 
 **Assumptions** (where the brief is silent):
 
@@ -149,6 +152,10 @@ stateDiagram-v2
   RECOMMENDED --> ESCALATED: approver above authority
   ESCALATED --> APPROVED: higher approver
   ESCALATED --> DECLINED: higher approver
+  RECOMMENDED --> COMMITTEE_REVIEW: above every approver's limit (F5)
+  ESCALATED --> COMMITTEE_REVIEW: above every approver's limit (F5)
+  COMMITTEE_REVIEW --> APPROVED: quorum, majority approve
+  COMMITTEE_REVIEW --> DECLINED: quorum, majority decline or tie
   AUTO_APPROVED --> OFFER_ACCEPTED: officer sends offer, borrower e-signs (simulated)
   APPROVED --> OFFER_ACCEPTED: officer sends offer, borrower e-signs (simulated)
   OFFER_ACCEPTED --> BOOKING_PENDING: ops prepares (checklist must pass)
@@ -195,6 +202,9 @@ state) and writes an `ActivityEvent` with actor, from, to, time and payload in t
 | Escalated cases | only an approver whose limit covers the amount may decide (approve **or** decline) | `review.int.spec.ts` |
 | Compliance | read-only role: sees all cases, no route lets it act on one; only it can list/review escalations; sanctions and age declines are read-only for lending staff | `compliance.int.spec.ts` |
 | Rule changes | `RulesetsService`: only the drafter tests/submits/withdraws a draft; the drafter cannot approve or reject it once submitted; the shadow approver cannot also make it live (so going live takes three people); a partial unique index allows one LIVE and one SHADOW even under concurrent approvals; shadow and test harness compare thresholds with automation on; every change in `config_events` | `rulesets.int.spec.ts`, `validate-params.spec.ts` |
+| Intake (F4) | officer roles only; 64 KB / 200-row cap; duplicate rule under an applicant row lock; intake drafts can't be submitted without recorded consent | `intake.int.spec.ts` |
+| Committee (F5) | one vote per member (unique index), recommender can't vote, case locked per vote so concurrent final votes give one outcome; LTV cap in the versioned ruleset | `home-loan.int.spec.ts`, `ltv.spec.ts` |
+| Collections (F7) | contact hours and daily cap enforced server-side under a case lock; restructure and write-off maker-checker within authority; rebook idempotent and reconciled to the centavo; demo servicing controls ops-only and demo-mode-only | `collections.int.spec.ts`, `delinquency.spec.ts` |
 | Applicant data | `GET /applicants` loan officers only, picker fields only | `security.int.spec.ts` |
 | Abuse and exposure | helmet headers; rate limit (sign-in 20/min); Swagger off in production; DB bound to localhost; `pnpm audit` clean | `security.int.spec.ts` |
 | Demo-only features | passwordless sign-in and `PUT /simulation` (ops only) exist only while `DEMO_MODE` is not `false` | `security.int.spec.ts` |
@@ -278,7 +288,7 @@ tenure, DTI and file depth); scorecard *points* are still code (`scorecard-v2`),
 
 ## Appendix: how to verify
 
-- `pnpm test`: 170 API tests (unit + integration against a real embedded PostgreSQL) and 18 web tests.
+- `pnpm test`: 238 API tests (unit + integration against a real embedded PostgreSQL) and 18 web tests.
 - F1 as in the PRD: Maria, ₱150,000 / 24 months → score 742 (A), auto-approved → offer ₱7,930.66/month signed →
   checklist passes → booked by two operations users → ₱150,000 disbursed; reconciliation all passing.
 - Rule-to-test map: section 5. Demo script: `README.md`.

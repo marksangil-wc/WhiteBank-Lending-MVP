@@ -7,6 +7,7 @@ A personal loan, from application to booking: automated decision, referral revie
 ## Docs
 - [Product and technical design notes](docs/design-notes.md): scope, journey, diagrams, security boundaries, decisions, limitations
 - [AI-assisted development evidence](docs/ai-evidence.md)
+- Flow details: [F4 intake](docs/tracks/f4-intake.md), [F5 home loan and committee](docs/tracks/f5-home-loan.md), [F7 collections](docs/tracks/f7-collections.md)
 
 ## Stack
 NestJS 11 + TypeORM + PostgreSQL (`apps/api`), Next.js 16 + React 19 + Tailwind 4 (`apps/web`), pnpm + Turborepo.
@@ -42,6 +43,16 @@ Open http://localhost:3000, pick a seeded user (demo sign-in, no passwords).
    harness* (shows which past decisions change), *Submit*. Rafael Gomez: *Approve to shadow* (new decisions show the
    shadow outcome). Hannah Lopez (a third user): *Make live*; drafts created earlier keep ruleset-v1. *Pause automation* sends every new case
    to manual review.
+9. **F4 file intake** – Lea Officer: *Email and file intake* → upload `docs/samples/intake-sample.csv` (3 created, 1 duplicate,
+   3 invalid). Open a created draft → *Record borrower consent* → *Submit*.
+10. **F5 home loan** – Lea: new application, product *Home Loan*, Carlo Mendoza, ₱4,500,000 / 240 months. Register the
+    condo (title `CCT-SIM-0451`), *Order appraisal* (₱5.6M, LTV 80.4%), submit → referred `LTV_ABOVE_CAP`; recommend.
+    Ana Approver: *Refer to committee*; Ana, Sam and Paolo vote → approved with conditions and minutes. Lea sends the
+    offer; Oscar records lien and insurance; book as in F1 → paid to the developer.
+11. **F7 collections** – Jun Ramos (collector): *Collections* → *Run delinquency* → Teresa Villanueva, 34 DPD (31–60).
+    Log a call and a promise to pay (calls outside 08:00–20:00 Manila are refused). Propose a restructure; Ana approves
+    → rebooked with an exact new schedule. Demo servicing controls (ops): *Collections → Servicing*.
+
 
 ## Tests
 ```bash
@@ -60,6 +71,9 @@ Integration tests boot the real Nest app over HTTP against a throwaway PostgreSQ
 | Withdraw | `POST /applications/:id/withdraw` `{ reason }` (draft, referred, waiting for documents) | Loan officer; branch officer for drafts |
 | Payslip and income (F3) | `POST /applications/:id/documents/payslip`, `/verified-income` | Loan or branch officer |
 | Rules and kill switch (F8) | `GET/POST /rulesets`, `/rulesets/:id/test`, `/submit`, `/approve`, `/reject`, `/shadow-report`, `POST /products/:id/kill-switch`, `GET /config-events` | Credit risk |
+| File intake (F4) | `POST/GET /intake/batches`, `GET /intake/batches/:id`, `POST /applications/:id/consent` | Loan or branch officer |
+| Collateral and committee (F5) | `GET/POST /applications/:id/collateral`, `/collateral/appraisal`, `/collateral/lien`, `/collateral/insurance`, `GET /committee`, `POST /committee/refer`, `/committee/vote` | Officer (collateral), ops (lien/insurance), approvers (committee) |
+| Collections (F7) | `/collections/run-delinquency`, `/run-reminders`, `/collections/cases[/:id]`, `/actions`, `/restructure` (+`approve`/`reject`), `/write-off` (+`approve`/`reject`, `/recoveries`), `/collections/demo/*` (ops, demo mode) | Collector, officer, approver, ops |
 | AML escalations | `GET /compliance/escalations`, `POST /compliance/escalations/:id/review` | Compliance |
 | Offer and e-signature | `GET /applications/:id/offer`, `POST /applications/:id/offer/accept` | Loan officer (send) |
 | Approve / decline / escalate | `POST /applications/:id/decide`, `/escalate` | Approver |

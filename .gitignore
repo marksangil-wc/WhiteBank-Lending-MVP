@@ -7,3 +7,5 @@ coverage
 .turbo
 *.tsbuildinfo
 .pgdata
+.pnpm-store
+.worktrees

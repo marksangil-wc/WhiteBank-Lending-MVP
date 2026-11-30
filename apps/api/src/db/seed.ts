@@ -82,5 +82,6 @@ if (require.main === module) {
     .then(() => seed(AppDataSource))
     .then(() => AppDataSource.destroy())
     .then(() => console.log('Seed complete'))
-    .catch((e) => { console.error(e); process.exit(1); });
+    // exitCode (not process.exit) lets the error finish writing to the log before Node exits.
+    .catch((e) => { console.error('Seed failed:', e); process.exitCode = 1; return AppDataSource.destroy().catch(() => undefined); });
 }

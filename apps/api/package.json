@@ -17,7 +17,7 @@
     "db:reset-demo": "ts-node src/db/reset-demo.ts",
     "migration:run:prod": "typeorm migration:run -d dist/db/data-source.js",
     "seed:prod": "node dist/db/seed.js",
-    "start:prod": "pnpm migration:run:prod && pnpm seed:prod && node dist/main.js"
+    "start:prod": "pnpm migration:run:prod && node dist/db/seed.js && node dist/main.js"
   },
   "dependencies": {
     "@nestjs/common": "^11.0.0",

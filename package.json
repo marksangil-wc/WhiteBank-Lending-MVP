@@ -1,0 +1,16 @@
+{
+  "name": "whitebank-lending",
+  "private": true,
+  "packageManager": "pnpm@9.15.9",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "build": "turbo run build",
+    "test": "turbo run test",
+    "lint": "turbo run lint",
+    "dev": "turbo run dev --parallel",
+    "db:up": "docker compose up -d db",
+    "db:migrate": "pnpm --filter @whitebank/api migration:run",
+    "db:seed": "pnpm --filter @whitebank/api seed"
+  },
+  "devDependencies": { "turbo": "^2.3.3", "typescript": "^5.7.2" }
+}

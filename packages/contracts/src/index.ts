@@ -1,0 +1,69 @@
+/**
+ * Ports for every external service. Each one is SIMULATED in this MVP; a real
+ * provider replaces the adapter without touching workflow or decision logic.
+ */
+export type SimulationMode = 'ok' | 'outage' | 'timeout';
+
+export class ProviderUnavailableError extends Error {
+  constructor(public readonly provider: string, public readonly mode: Exclude<SimulationMode, 'ok'>) {
+    super(`${provider} unavailable (${mode})`);
+  }
+}
+
+export interface BureauReport {
+  bureauScore: number;          // 300–850
+  tradelines: number;           // < 3 = thin file
+  existingDefault: boolean;
+  monthlyDebtCentavos: string;  // bigint as string
+  pulledAt: string;             // ISO
+  source: 'SIMULATED_BUREAU';
+}
+export interface BureauPort {
+  pull(applicantId: string): Promise<BureauReport>;
+}
+
+export interface KycAmlResult {
+  sanctionsHit: boolean;
+  watchlist: string[];
+  source: 'SIMULATED_AML';
+}
+export interface KycAmlPort {
+  screen(applicantId: string): Promise<KycAmlResult>;
+}
+
+export interface CoreScheduleLine {
+  seq: number; dueDate: string;
+  principalCentavos: string; interestCentavos: string; totalCentavos: string;
+}
+export interface CoreBookingRequest {
+  idempotencyKey: string; applicationId: string; customerRef: string;
+  principalCentavos: string; annualRateBps: number; tenorMonths: number; firstDueDate: string;
+}
+export interface CoreBookingResult {
+  accountNumber: string; schedule: CoreScheduleLine[]; source: 'SIMULATED_CORE';
+}
+export interface CoreBankingPort {
+  bookLoan(req: CoreBookingRequest): Promise<CoreBookingResult>;
+}
+
+export interface DisbursementRequest {
+  idempotencyKey: string; accountNumber: string; amountCentavos: string; destination: string;
+}
+export interface DisbursementResult {
+  reference: string; status: 'SENT'; source: 'SIMULATED_DISBURSEMENT';
+}
+export interface DisbursementPort {
+  disburse(req: DisbursementRequest): Promise<DisbursementResult>;
+}
+
+export const BUREAU_PORT = Symbol('BUREAU_PORT');
+export const KYC_AML_PORT = Symbol('KYC_AML_PORT');
+export const CORE_BANKING_PORT = Symbol('CORE_BANKING_PORT');
+export const DISBURSEMENT_PORT = Symbol('DISBURSEMENT_PORT');
+
+export type Role = 'LOAN_OFFICER' | 'APPROVER' | 'LOAN_OPERATIONS';
+
+export type ApplicationStatus =
+  | 'DRAFT' | 'SUBMITTED' | 'AUTO_APPROVED' | 'AUTO_DECLINED' | 'REFERRED'
+  | 'RECOMMENDED' | 'ESCALATED' | 'APPROVED' | 'DECLINED'
+  | 'BOOKING_PENDING' | 'BOOKED' | 'DISBURSED' | 'WITHDRAWN';

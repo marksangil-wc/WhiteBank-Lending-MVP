@@ -1,12 +1,12 @@
 /** Synthetic demo data only. Names follow the PRD's example flows. */
+import { DataSource } from 'typeorm';
 import { AppDataSource } from './data-source';
 import { Applicant, LoanProduct, User } from '../entities';
 
 const PHP = (pesos: number) => String(pesos * 100); // pesos → centavos
 
-async function main() {
-  await AppDataSource.initialize();
-  await AppDataSource.transaction(async (m) => {
+export async function seed(ds: DataSource) {
+  await ds.transaction(async (m) => {
     await m.upsert(User, [
       { email: 'officer@whitebank.test', name: 'Lea Officer', role: 'LOAN_OFFICER', authorityLimitCentavos: null },
       { email: 'officer2@whitebank.test', name: 'Ben Officer', role: 'LOAN_OFFICER', authorityLimitCentavos: null },
@@ -34,8 +34,12 @@ async function main() {
       if (!existing) await m.save(Applicant, a);
     }
   });
-  await AppDataSource.destroy();
-  console.log('Seed complete');
 }
 
-main().catch((e) => { console.error(e); process.exit(1); });
+if (require.main === module) {
+  AppDataSource.initialize()
+    .then(() => seed(AppDataSource))
+    .then(() => AppDataSource.destroy())
+    .then(() => console.log('Seed complete'))
+    .catch((e) => { console.error(e); process.exit(1); });
+}

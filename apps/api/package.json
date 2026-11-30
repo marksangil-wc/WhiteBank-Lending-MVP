@@ -11,7 +11,8 @@
     "typeorm": "typeorm-ts-node-commonjs -d src/db/data-source.ts",
     "migration:generate": "pnpm typeorm migration:generate src/db/migrations/Init",
     "migration:run": "pnpm typeorm migration:run",
-    "seed": "ts-node src/db/seed.ts"
+    "seed": "ts-node src/db/seed.ts",
+    "test:unit": "jest --testPathIgnorePatterns int.spec"
   },
   "dependencies": {
     "@nestjs/common": "^11.0.0",
@@ -34,7 +35,10 @@
     "@nestjs/testing": "^11.0.0",
     "@types/jest": "^29.5.14",
     "@types/node": "^22.10.0",
+    "@types/supertest": "^7.2.1",
+    "embedded-postgres": "19.0.0-beta.20",
     "jest": "^29.7.0",
+    "supertest": "^7.3.2",
     "ts-jest": "^29.2.5",
     "ts-node": "^10.9.2",
     "ts-node-dev": "^2.0.0",
@@ -44,6 +48,11 @@
     "preset": "ts-jest",
     "testEnvironment": "node",
     "rootDir": "src",
-    "testRegex": ".*\\.spec\\.ts$"
+    "testRegex": ".*\\.spec\\.ts$",
+    "setupFiles": [
+      "<rootDir>/test/setup-env.ts"
+    ],
+    "globalSetup": "<rootDir>/test/global-setup.mjs",
+    "globalTeardown": "<rootDir>/test/global-teardown.mjs"
   }
 }

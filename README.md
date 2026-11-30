@@ -16,5 +16,13 @@ pnpm db:migrate && pnpm db:seed
 pnpm dev            # api :4000 (Swagger at /docs), web :3000
 ```
 
+## Tests
+```bash
+pnpm test                               # unit + integration
+pnpm --filter @whitebank/api test:unit  # unit only, no database
+```
+Integration tests boot the real Nest app over HTTP against a throwaway PostgreSQL started by
+`embedded-postgres` (no Docker needed). Set `TEST_DATABASE_URL` to use your own server instead.
+
 ## Money
 All amounts are integer centavos (`bigint`). The rounding rule is documented in `docs/design-notes.md` (to come with the booking slice).

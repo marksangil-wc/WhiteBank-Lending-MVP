@@ -10,10 +10,11 @@ export const TRANSITIONS: Record<string, { to: ApplicationStatus[]; by: Array<Ro
   'SUBMITTED>AUTO_DECLINED': { to: ['AUTO_DECLINED'], by: ['SYSTEM'] },
   'SUBMITTED>REFERRED': { to: ['REFERRED'], by: ['SYSTEM'] },
   'REFERRED>RECOMMENDED': { to: ['RECOMMENDED'], by: ['LOAN_OFFICER'] },
+  'AUTO_DECLINED>RECOMMENDED': { to: ['RECOMMENDED'], by: ['LOAN_OFFICER'] }, // override, needs a reason
   'REFERRED>WITHDRAWN': { to: ['WITHDRAWN'], by: ['LOAN_OFFICER'] },
   'RECOMMENDED>APPROVED': { to: ['APPROVED'], by: ['APPROVER'] },
   'RECOMMENDED>DECLINED': { to: ['DECLINED'], by: ['APPROVER'] },
-  'RECOMMENDED>ESCALATED': { to: ['ESCALATED'], by: ['APPROVER', 'SYSTEM'] },
+  'RECOMMENDED>ESCALATED': { to: ['ESCALATED'], by: ['APPROVER'] },
   'ESCALATED>APPROVED': { to: ['APPROVED'], by: ['APPROVER'] },
   'ESCALATED>DECLINED': { to: ['DECLINED'], by: ['APPROVER'] },
   'AUTO_APPROVED>BOOKING_PENDING': { to: ['BOOKING_PENDING'], by: ['LOAN_OPERATIONS'] },

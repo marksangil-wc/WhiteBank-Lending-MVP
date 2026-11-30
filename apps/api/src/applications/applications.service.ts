@@ -5,7 +5,7 @@ import { DataSource, In } from 'typeorm';
 import {
   BUREAU_PORT, BureauPort, KYC_AML_PORT, KycAmlPort, ProviderUnavailableError,
 } from '@whitebank/contracts';
-import { ActivityEvent, Applicant, Application, DecisionRecord, LoanProduct, User } from '../entities';
+import { ActivityEvent, Applicant, Application, Approval, DecisionRecord, LoanProduct, Recommendation, User } from '../entities';
 import { decide, DecisionInputs, RULESET_VERSION, SCORECARD_VERSION } from '../decision/decision-engine';
 import { AuthUser } from '../auth/auth.guard';
 import { VISIBLE_STATUSES } from '../workflow/state-machine';
@@ -102,11 +102,13 @@ export class ApplicationsService {
 
   async detail(id: string, user: AuthUser) {
     const app = await this.getVisible(id, user);
-    const [decisions, activity] = await Promise.all([
+    const [decisions, recommendations, approvals, activity] = await Promise.all([
       this.ds.getRepository(DecisionRecord).find({ where: { application: { id } }, order: { createdAt: 'DESC' } }),
+      this.ds.getRepository(Recommendation).find({ where: { application: { id } }, relations: { preparedBy: true }, order: { createdAt: 'DESC' } }),
+      this.ds.getRepository(Approval).find({ where: { application: { id } }, relations: { decidedBy: true }, order: { createdAt: 'DESC' } }),
       this.ds.getRepository(ActivityEvent).find({ where: { applicationId: id }, order: { createdAt: 'ASC' } }),
     ]);
-    return { application: app, decisions, activity };
+    return { application: app, decisions, recommendations, approvals, activity };
   }
 
   /** Re-runs the engine on the stored inputs and reports whether the stored outcome is reproduced. */

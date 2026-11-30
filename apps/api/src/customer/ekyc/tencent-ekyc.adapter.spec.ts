@@ -1,6 +1,7 @@
 import { ProviderUnavailableError } from '@whitebank/contracts';
 import { TencentEkycAdapter, TencentEkycError, tencentEkycConfig } from './tencent-ekyc.adapter';
 import { tc3Headers } from './tc3';
+import { providerProblem } from '../customer.service';
 
 const cfg = { secretId: 'AKIDtest', secretKey: 'secret', region: 'ap-singapore' };
 const reply = (body: unknown, status = 200) => jest.fn().mockResolvedValue(new Response(JSON.stringify(body), { status }));
@@ -49,5 +50,15 @@ describe('TencentEkycAdapter', () => {
     await expect(new TencentEkycAdapter(cfg, reply({ Response: { Error: { Code: 'AuthFailure.SignatureFailure', Message: 'bad' } } })).result('t')).rejects.toBeInstanceOf(TencentEkycError);
     await expect(new TencentEkycAdapter(cfg, jest.fn().mockRejectedValue(new TypeError('fetch failed'))).result('t')).rejects.toBeInstanceOf(ProviderUnavailableError);
     await expect(new TencentEkycAdapter(cfg, reply({}, 500)).result('t')).rejects.toBeInstanceOf(ProviderUnavailableError);
+  });
+});
+
+describe('providerProblem', () => {
+  it('adds the Tencent error code (not its message) only in demo mode', () => {
+    const e = new TencentEkycError('AuthFailure.SignatureFailure', 'secret-looking detail');
+    expect((providerProblem(e, true) as Error).message).toMatch(/\(Tencent: AuthFailure\.SignatureFailure\)$/);
+    expect((providerProblem(e, true) as Error).message).not.toContain('secret-looking');
+    expect((providerProblem(e, false) as Error).message).not.toContain('Tencent');
+    expect((providerProblem(new ProviderUnavailableError('ekyc', 'timeout'), true) as Error).message).toContain('(ekyc timeout)');
   });
 });

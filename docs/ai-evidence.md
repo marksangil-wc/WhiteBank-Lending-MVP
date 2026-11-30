@@ -1,45 +1,41 @@
 # AI-Assisted Development and Verification Evidence
 
-**Tool:** Claude Code (Claude Opus 5.5), the only AI tool used. It read the brief, PRD and prototype, and wrote
-code, tests and docs in slices. I directed every slice, reviewed it, and approved each commit before it was pushed.
+**Tool:** Claude Code (Claude Opus 5.5), the only AI tool used, including its review sub-agents. It read the brief,
+PRD, prototype and Figma, and wrote code, tests and docs in slices. I directed every slice, reviewed it, and
+approved each commit before it was pushed.
 
 ```mermaid
 flowchart LR
   C[Context: brief, PRD,<br/>prototype, AGENTS.md rules] --> P[AI proposes plan<br/>I approve scope]
   P --> G[AI writes one slice<br/>+ tests]
   G --> V{Verify}
-  V -->|unit + integration tests<br/>real PostgreSQL| T[Tests]
-  V -->|independent calculation| X[Python Decimal check]
-  V -->|walk the flow| B[Browser check]
-  T & X & B -->|fails| F[Correct: fix code or<br/>reject the AI's assumption]
+  V -->|tests on real PostgreSQL| T[Tests]
+  V -->|independent check| X[Recompute / real provider]
+  V -->|walk the flow| B[Browser / simulator]
+  T & X & B -->|fails| F[Fix the code or<br/>reject the AI's assumption]
   F --> V
-  T & X & B -->|passes| R[I review diff,<br/>approve commit]
+  T & X & B -->|passes| R[I review the diff,<br/>approve the commit]
 ```
 
-**Context given.** The challenge mechanics, PRD excerpt and prototype; `AGENTS.md` rules (backend enforces all
-rules, money in integer centavos, every provider behind a port with a failure switch, every status change logged,
-tests with every change); and approval gates: no commit or push without my go-ahead.
+**Rules given up front** (`AGENTS.md`): backend enforces every rule, money in integer centavos, providers behind
+ports with failure switches, tests with each change, no commit or push without my go-ahead.
 
-## Reviewed output: schedule calculation and its test
+## Reviewed output: the schedule calculation
 
-The AI wrote `amortize()` (integer centavos, half-up rounding, last month absorbs the remainder) and a test
-expecting **₱7,930.67** for ₱150,000 at 24% over 24 months. The test failed: the code returned ₱7,930.66.
+The AI's `amortize()` test expected **₱7,930.67** for ₱150,000 at 24% over 24 months; the code returned ₱7,930.66.
+I recomputed it independently (Python `Decimal`, 50 digits): 7,930.6646 → **₱7,930.66**. The code was right and the
+AI's hand-computed expectation was wrong, so the test was corrected. Property tests now check that principal sums
+exactly to the loan for several amounts, rates (including 0%) and tenors.
 
-**Verification.** Instead of trusting either side, I recomputed it independently with Python `Decimal` at
-50-digit precision: 7,930.6646 → ₱7,930.66. **The code was right; the AI's hand-computed test value was
-wrong.** The test was corrected, not the code. Five property tests now check, for different amounts, rates
-(including 0%) and tenors, that principal sums exactly to the loan and totals equal principal + interest.
-
-## Other corrections and risk checks
+## Other corrections
 
 | What the AI produced | How it was caught | Correction |
 |---|---|---|
-| Simulated core with check-then-insert idempotency | Concurrent-confirm test returned **500** (unique violation), though no duplicate was created | Simulators now handle the lost race: same key → original loan; different key → 409 |
-| Data source read `DATABASE_URL` at import | Two test suites migrated the same database in parallel and failed | App reads the URL at startup; each suite gets its own database |
-| `as never` cast to silence a type error | Self-review against the no-silenced-checks rule, before commit | Replaced with the real `PostgresConnectionOptions` type |
-| Booking schedule only in the confirm response | Browser check: schedule vanished after refresh (persistence requirement) | Added `GET /applications/:id/loan-account` and a test |
-| Approver could approve a sanctions decline after a *decline* recommendation | Independent review agents, then reproduced (201 APPROVED) | Hard-decline check also at the approver's decision; regression test |
-| Provider idempotency keyed by client key only | Same review: key reuse across cases → 500; timeout + new key → stuck | Server-side provider key per case; 409 on reuse; three regression tests that fail on the old code |
+| Check-then-insert idempotency in the simulated core | Concurrent-confirm test returned 500 | Lost race handled: same key → original loan, different key → 409 |
+| Approver could approve a sanctions decline after a decline recommendation | Independent review agents; reproduced | Hard-decline check also at the approver's decision; regression test |
+| Provider idempotency keyed by the client's key only | Same review: reuse across cases → 500 | Server-side key per case; three regression tests |
+| Schedule returned only by the confirm call | Browser check: gone after refresh | `GET /applications/:id/loan-account` + test |
+| Tencent eKYC request built from docs | Real sandbox call: `IdCardType is required` | Document type always sent; unit test |
 
 ## What is AI-assisted vs owned by me
 
@@ -50,6 +46,7 @@ wrong.** The test was corrected, not the code. Five property tests now check, fo
 
 ## Limitations of this evidence
 
-Verification is by automated tests (257 API, 18 web), one independent calculation, an independent multi-agent code review, and manual browser walks of F2,
-the failure retry and phone layout; there is no human code review or load test. The concurrency tests prove
-behaviour on one PostgreSQL instance only. The AI session transcript is the full record; this page summarises it.
+Verification is by automated tests (285 API, 22 web, 30 mobile), one independent calculation, AI review
+agents, and manual walks in the browser and iOS simulator. No human code review or load test; concurrency is
+proven on one PostgreSQL instance; real Tencent eKYC awaits account activation, so demos use the simulated check.
+The session transcript is the full record.

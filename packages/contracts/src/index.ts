@@ -125,3 +125,29 @@ export interface AppraisalPort {
 export const APPRAISAL_PORT = Symbol('APPRAISAL_PORT');
 
 export * from './collections';
+
+/**
+ * Identity verification (eKYC): document scan, liveness and face match in a hosted web page.
+ * Real adapter: Tencent Cloud eKYC (FaceID, global edition). Simulated adapter when no credentials are set.
+ */
+export interface IdentityVerificationStart { applicantId: string; redirectUrl: string; extra: string }
+export interface IdentityVerificationSession { bizToken: string; verificationUrl: string; source: 'TENCENT_EKYC' | 'SIMULATED_EKYC' }
+export interface IdentityVerificationResult {
+  /** True only when the provider reports a full pass (Tencent ErrorCode 0). */
+  passed: boolean;
+  /** Still in progress at the provider: the borrower hasn't finished yet. */
+  pending: boolean;
+  errorCode: number | null;
+  errorMessage: string | null;
+  /** Face match score 0–100 from the last attempt, when the provider gives one. */
+  similarity: number | null;
+  /** Whether the ID document check passed, when the provider ran one. */
+  documentPassed: boolean | null;
+  attempts: number;
+  source: 'TENCENT_EKYC' | 'SIMULATED_EKYC';
+}
+export interface IdentityVerificationPort {
+  start(req: IdentityVerificationStart): Promise<IdentityVerificationSession>;
+  result(bizToken: string): Promise<IdentityVerificationResult>;
+}
+export const IDENTITY_VERIFICATION_PORT = Symbol('IDENTITY_VERIFICATION_PORT');

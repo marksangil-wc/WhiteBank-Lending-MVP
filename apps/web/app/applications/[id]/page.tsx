@@ -12,7 +12,7 @@ import { api } from '@/lib/api';
 import { peso } from '@/lib/money';
 import { getUser } from '@/lib/session';
 import { CHANNEL_LABEL, slaState, type CaseDetail, type Status } from '@/lib/types';
-import { InfoCard, EscalationCard, Kv } from '@/components/case-extras';
+import { InfoCard, EscalationCard, IdentityCard, Kv } from '@/components/case-extras';
 import { HomeLoanCards } from '@/components/home-loan-panel';
 
 const STAGES: Array<{ label: string; statuses: Status[] }> = [
@@ -136,6 +136,7 @@ export default function CasePage() {
           <ActionPanel detail={data} user={user} onChange={load} />
           <OfferPanel app={a} user={user} onChange={load} />
           <BookingPanel key={activity.length} app={a} user={user} onChange={load} preparedById={[...activity].reverse().find((e) => e.action === 'BOOKING_PREPARED')?.actorId ?? null} />
+          {a.channel === 'MOBILE' && <IdentityCard applicationId={a.id} />}
           <Card title="Applicant">
             <Kv rows={[
               ['Date of birth', a.applicant.dateOfBirth],

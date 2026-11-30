@@ -11,8 +11,7 @@ class LandingScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        backgroundColor: Colors.white,
-        body: SafeArea(
+        body: WavePage(child: SafeArea(
           child: LayoutBuilder(
             builder: (context, c) => SingleChildScrollView(
               padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
@@ -22,20 +21,21 @@ class LandingScreen extends StatelessWidget {
                   child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                     ClipRRect(
                       borderRadius: BorderRadius.circular(24),
-                      child: AspectRatio(
-                        aspectRatio: 331 / 332,
+                      // Capped so the login button stays on screen on shorter phones.
+                      child: SizedBox(
+                        height: (c.maxWidth - 40).clamp(0, c.maxHeight * 0.33).toDouble(),
                         child: Image.asset('assets/hero.png',
                             fit: BoxFit.cover, excludeFromSemantics: true),
                       ),
                     ),
-                    const SizedBox(height: 24),
+                    const SizedBox(height: 20),
                     const Align(alignment: Alignment.centerLeft, child: Logomark(width: 56)),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 12),
                     Semantics(
                       header: true,
                       child: const Text('Borrow better\nwith WhiteBank.',
                           style: TextStyle(
-                              fontSize: 34,
+                              fontSize: 30,
                               height: 1.15,
                               fontWeight: FontWeight.w700,
                               color: Brand.base100)),
@@ -80,5 +80,5 @@ class LandingScreen extends StatelessWidget {
             ),
           ),
         ),
-      );
+      ));
 }

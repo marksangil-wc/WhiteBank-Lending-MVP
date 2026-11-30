@@ -1,13 +1,16 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, In, Not } from 'typeorm';
-import type { ApplicationStatus } from '@whitebank/contracts';
+import { IDENTITY_VERIFICATION_PORT, IdentityVerificationPort, ProviderUnavailableError, type ApplicationStatus } from '@whitebank/contracts';
 import { ApplicationsService, productLimitErrors } from '../applications/applications.service';
+import { AuthUser } from '../auth/auth.guard';
+import { payoutAccountFor } from '../booking/booking.service';
 import { isDemoMode } from '../config';
 import { isUniqueViolation } from '../db/errors';
 import { ActivityEvent, Applicant, Application, Disbursement, LoanAccount, LoanProduct, Offer } from '../entities';
-import { CustomerAccount } from '../entities/modules/customer';
+import { CustomerAccount, IdentityCheck } from '../entities/modules/customer';
+import { TencentEkycError } from './ekyc/tencent-ekyc.adapter';
 import { CUSTOMER_TOKEN_TYPE, CustomerPrincipal } from './customer.guard';
 import { CustomerApplicationDto, RegisterDto, SignInDto } from './dto';
 import { hashPassword, verifyPassword } from './password';
@@ -18,6 +21,8 @@ const CLOSED: ApplicationStatus[] = ['WITHDRAWN', 'DECLINED', 'AUTO_DECLINED', '
 /** Synthetic bureau profile for customers who sign up outside a demo. */
 const DEFAULT_PROFILE = 'prime';
 const BAD_LOGIN = 'Email or password is incorrect';
+/** A passed identity check is good for new loan requests for this long. */
+const IDENTITY_VALID_DAYS = 90;
 
 /**
  * Customer mobile app (add-on channel, not in the PRD). Borrowers sign up, request a loan and follow it.
@@ -26,7 +31,11 @@ const BAD_LOGIN = 'Email or password is incorrect';
  */
 @Injectable()
 export class CustomerService {
-  constructor(@InjectDataSource() private readonly ds: DataSource, private readonly jwt: JwtService, private readonly applications: ApplicationsService) {}
+  private readonly log = new Logger('CustomerService');
+  constructor(
+    @InjectDataSource() private readonly ds: DataSource, private readonly jwt: JwtService, private readonly applications: ApplicationsService,
+    @Inject(IDENTITY_VERIFICATION_PORT) private readonly ekyc: IdentityVerificationPort,
+  ) {}
 
   async register(dto: RegisterDto) {
     const email = dto.email.trim().toLowerCase();
@@ -81,6 +90,11 @@ export class CustomerService {
       if (!product || product.secured) throw new BadRequestException('This loan product cannot be requested in the app');
       const errors = productLimitErrors(product, BigInt(dto.amountCentavos), dto.tenorMonths);
       if (errors.length) throw new BadRequestException(errors);
+      const since = new Date(Date.now() - IDENTITY_VALID_DAYS * 86_400_000);
+      const verified = await m.createQueryBuilder(IdentityCheck, 'c')
+        .where('c."customerAccountId" = :id', { id: c.accountId }).andWhere(`c.status = 'PASSED'`).andWhere('c."completedAt" >= :since', { since })
+        .getExists();
+      if (!verified) throw new ConflictException('Verify your identity before requesting a loan');
       // Lock the borrower so two taps can't both create a request.
       const applicant = await m.findOneOrFail(Applicant, { where: { id: c.applicantId }, lock: { mode: 'pessimistic_write' } });
       const open = await m.findOne(Application, {
@@ -127,6 +141,93 @@ export class CustomerService {
       } : null,
     };
   }
+
+  /**
+   * The borrower's WhiteBank savings account (SIMULATED): the account their loans pay out to. Its balance is what
+   * has been credited to it, i.e. the loan disbursements, so the app reflects a payout as soon as staff disburse.
+   */
+  async wallet(c: CustomerPrincipal) {
+    const accountNumber = payoutAccountFor(c.applicantId);
+    // Parameterised SQL: the destination and applicant both come from the signed-in borrower, never from input.
+    const rows: Array<{ id: string; amountCentavos: string; reference: string; createdAt: Date; loanReference: string }> = await this.ds.query(
+      `SELECT d.id, d."amountCentavos"::text AS "amountCentavos", d.reference, d."createdAt", a.reference AS "loanReference"
+         FROM disbursements d
+         JOIN loan_accounts la ON la.id::text = d."loanAccountId"::text
+         JOIN applications a ON a.id::text = la."applicationId"::text
+        WHERE d.destination = $1 AND a."applicantId" = $2
+        ORDER BY d."createdAt" DESC`,
+      [accountNumber, c.applicantId],
+    );
+    const balance = rows.reduce((sum, r) => sum + BigInt(r.amountCentavos), 0n);
+    return {
+      accountName: 'WhiteBank Savings', accountNumber, availableBalanceCentavos: balance.toString(), simulated: true,
+      transactions: rows.map((r) => ({
+        id: r.id, type: 'LOAN_DISBURSEMENT' as const, description: `Loan disbursement · ${r.loanReference}`,
+        amountCentavos: r.amountCentavos, reference: r.reference, at: new Date(r.createdAt).toISOString(),
+      })),
+    };
+  }
+
+  /** Starts an eKYC session; the app opens `verificationUrl` in a browser. */
+  async startIdentityCheck(c: CustomerPrincipal, completeUrl: string) {
+    let session;
+    try {
+      session = await this.ekyc.start({ applicantId: c.applicantId, redirectUrl: completeUrl, extra: c.accountId });
+    } catch (e) { throw providerProblem(e); }
+    const check = await this.ds.getRepository(IdentityCheck).save(this.ds.getRepository(IdentityCheck).create({
+      customerAccountId: c.accountId, applicantId: c.applicantId, provider: session.source, bizToken: session.bizToken,
+      status: 'PENDING', errorCode: null, errorMessage: null, similarity: null, documentPassed: null, attempts: 0, completedAt: null,
+    }));
+    return { ...identityView(check), verificationUrl: session.verificationUrl };
+  }
+
+  /** The borrower's own check; a pending one is refreshed from the provider first. */
+  async identityCheck(c: CustomerPrincipal, id: string) {
+    const check = await this.ds.getRepository(IdentityCheck).findOne({ where: { id, customerAccountId: c.accountId } });
+    if (!check) throw new NotFoundException('Identity check not found');
+    return identityView(await this.refresh(check));
+  }
+
+  /** The borrower's most recent check, or null. */
+  async latestIdentityCheck(c: CustomerPrincipal) {
+    const check = await this.ds.getRepository(IdentityCheck).findOne({ where: { customerAccountId: c.accountId }, order: { createdAt: 'DESC' } });
+    return check ? identityView(await this.refresh(check)) : null;
+  }
+
+  /** Where the provider sends the browser back to. Looks the session up by its token and records the outcome. */
+  async completeIdentityCheck(token: string) {
+    const check = await this.ds.getRepository(IdentityCheck).findOne({ where: { bizToken: token } });
+    if (!check) return null;
+    return identityView(await this.refresh(check));
+  }
+
+  /** Staff view for a case they can see: the applicant's identity checks, newest first (outcomes only). */
+  async identityChecksForCase(applicationId: string, user: AuthUser) {
+    const app = await this.applications.getVisible(applicationId, user);
+    const checks = await this.ds.getRepository(IdentityCheck).find({ where: { applicantId: app.applicant.id }, order: { createdAt: 'DESC' }, take: 5 });
+    return checks.map(identityView);
+  }
+
+  private async refresh(check: IdentityCheck): Promise<IdentityCheck> {
+    if (check.status !== 'PENDING') return check;
+    let r;
+    try { r = await this.ekyc.result(check.bizToken); } catch (e) {
+      // Still pending: the provider is down or the session expired; the borrower can start again.
+      this.log.warn(`identity check ${check.id}: ${(e as Error).message.split('—')[0]}`);
+      return check;
+    }
+    if (r.pending) return check;
+    Object.assign(check, {
+      status: r.passed ? 'PASSED' : 'FAILED', errorCode: r.errorCode, errorMessage: r.errorMessage, similarity: r.similarity,
+      documentPassed: r.documentPassed, attempts: r.attempts, completedAt: new Date(),
+    });
+    // Only one writer wins if the app and the redirect refresh at the same moment.
+    await this.ds.getRepository(IdentityCheck).update({ id: check.id, status: 'PENDING' }, {
+      status: check.status, errorCode: check.errorCode, errorMessage: check.errorMessage, similarity: check.similarity,
+      documentPassed: check.documentPassed, attempts: check.attempts, completedAt: check.completedAt,
+    });
+    return check;
+  }
 }
 
 function summary(a: Application) {
@@ -140,4 +241,19 @@ function summary(a: Application) {
 /** Shows only the last four characters of a payout account. */
 export function mask(destination: string) {
   return destination.length <= 4 ? destination : `•••• ${destination.slice(-4)}`;
+}
+
+function identityView(c: IdentityCheck) {
+  return {
+    id: c.id, provider: c.provider, status: c.status, message: c.errorMessage, similarity: c.similarity,
+    documentPassed: c.documentPassed, attempts: c.attempts, createdAt: c.createdAt, completedAt: c.completedAt,
+  };
+}
+
+/** Provider down or rejecting the request: tell the borrower to try again, never leak provider details. */
+function providerProblem(e: unknown) {
+  if (e instanceof ProviderUnavailableError || e instanceof TencentEkycError) {
+    return new ServiceUnavailableException('Identity verification is unavailable right now. Please try again in a few minutes.');
+  }
+  return e;
 }

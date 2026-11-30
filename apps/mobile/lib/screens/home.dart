@@ -18,6 +18,7 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   List<ApplicationSummary>? _items;
+  Wallet? _wallet;
   String? _firstName;
   String? _error;
 
@@ -27,7 +28,18 @@ class _HomeScreenState extends State<HomeScreen> {
     _load();
   }
 
-  Future<void> _load() async {
+  Future<void> _load() => Future.wait([_loadWallet(), _loadApplications()]);
+
+  Future<void> _loadWallet() async {
+    try {
+      final w = await api.wallet();
+      if (mounted) setState(() => _wallet = w);
+    } catch (_) {
+      // The loan list shows the error; the wallet keeps its last value.
+    }
+  }
+
+  Future<void> _loadApplications() async {
     try {
       final items = await api.applications();
       if (mounted) {
@@ -84,6 +96,10 @@ class _HomeScreenState extends State<HomeScreen> {
                   padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
                   child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                     if (_error != null) ...[ErrorBox(_error!), const SizedBox(height: 12)],
+                    if (_wallet != null) ...[
+                      WalletCard(_wallet!),
+                      const SizedBox(height: 12),
+                    ],
                     if (items == null && _error == null)
                       const Padding(
                         padding: EdgeInsets.all(32),
@@ -110,6 +126,10 @@ class _HomeScreenState extends State<HomeScreen> {
                     WbCard(title: 'Our Services', children: [
                       _ServiceTile(onTap: _request),
                     ]),
+                    if (_wallet != null) ...[
+                      const SizedBox(height: 12),
+                      TransactionsCard(_wallet!.transactions),
+                    ],
                   ]),
                 ),
               ],
@@ -166,6 +186,92 @@ class _Header extends StatelessWidget {
             ]),
           ),
         ),
+      ]);
+}
+
+/// The borrower's savings account, in the dashboard's "Savings Account" style.
+class WalletCard extends StatelessWidget {
+  const WalletCard(this.w, {super.key});
+  final Wallet w;
+  @override
+  Widget build(BuildContext context) {
+    final balance = formatCentavos(w.availableBalanceCentavos);
+    return Semantics(
+      label: '${w.accountName} ending ${last4(w.accountNumber)}, '
+          'available balance $balance${w.simulated ? ', simulated account' : ''}',
+      excludeSemantics: true,
+      child: Card(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Expanded(
+                child: Text('${w.accountName} *** ${last4(w.accountNumber)}',
+                    style: const TextStyle(fontSize: 14, color: Brand.inkDark)),
+              ),
+              const Icon(Icons.account_balance_wallet_outlined,
+                  color: Brand.ink, size: 24),
+            ]),
+            const SizedBox(height: 12),
+            const Text('Available Balance',
+                style: TextStyle(fontSize: 13, color: Brand.base80)),
+            const SizedBox(height: 2),
+            Text(balance,
+                style: const TextStyle(
+                    fontSize: 26, fontWeight: FontWeight.w700, color: Brand.inkDark)),
+            if (w.simulated) ...[
+              const SizedBox(height: 6),
+              const Text('Simulated account',
+                  style: TextStyle(fontSize: 11, color: Brand.base80)),
+            ],
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+/// "Latest Transactions": wallet credits such as loan payouts.
+class TransactionsCard extends StatelessWidget {
+  const TransactionsCard(this.items, {super.key});
+  final List<WalletTransaction> items;
+  @override
+  Widget build(BuildContext context) => WbCard(title: 'Latest Transactions', children: [
+        if (items.isEmpty)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 8),
+            child: Text('No transactions yet', style: TextStyle(color: Brand.base80)),
+          ),
+        for (var i = 0; i < items.length; i++)
+          Semantics(
+            label: '${items[i].description}, ${formatDate(items[i].at)}, '
+                'credit ${formatCentavos(items[i].amountCentavos)}',
+            excludeSemantics: true,
+            child: Column(children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(items[i].description,
+                          style: const TextStyle(
+                              fontWeight: FontWeight.w600,
+                              fontSize: 14,
+                              color: Brand.inkDark)),
+                      const SizedBox(height: 2),
+                      Text(formatDate(items[i].at),
+                          style: const TextStyle(fontSize: 12, color: Brand.base80)),
+                    ]),
+                  ),
+                  const SizedBox(width: 12),
+                  Text('+${formatCentavos(items[i].amountCentavos)}',
+                      style: const TextStyle(
+                          color: Brand.green, fontWeight: FontWeight.w700, fontSize: 14)),
+                ]),
+              ),
+              if (i < items.length - 1) const Divider(),
+            ]),
+          ),
       ]);
 }
 

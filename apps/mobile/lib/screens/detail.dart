@@ -18,6 +18,7 @@ class DetailScreen extends StatefulWidget {
 
 class _DetailScreenState extends State<DetailScreen> {
   ApplicationDetail? _d;
+  String? _walletAccount;
   String? _error;
   Timer? _timer;
 
@@ -37,6 +38,15 @@ class _DetailScreenState extends State<DetailScreen> {
   Future<void> _load() async {
     try {
       final d = await api.application(widget.id);
+      if (d.disbursement != null && _walletAccount == null) {
+        try {
+          _walletAccount = (await api.wallet()).accountNumber;
+        } on UnauthorizedException {
+          rethrow;
+        } catch (_) {
+          // Fall back to the destination the API gave the disbursement.
+        }
+      }
       if (mounted) {
         setState(() {
           _d = d;
@@ -69,7 +79,7 @@ class _DetailScreenState extends State<DetailScreen> {
                       if (_error != null)
                         Padding(
                             padding: const EdgeInsets.all(16), child: ErrorBox(_error!)),
-                      if (d != null) LoanDetailsBody(d),
+                      if (d != null) LoanDetailsBody(d, walletAccountNumber: _walletAccount),
                     ],
                   ),
                 ),
@@ -81,8 +91,11 @@ class _DetailScreenState extends State<DetailScreen> {
 
 /// The content of the Loan Details screen for one request.
 class LoanDetailsBody extends StatelessWidget {
-  const LoanDetailsBody(this.d, {super.key});
+  const LoanDetailsBody(this.d, {super.key, this.walletAccountNumber});
   final ApplicationDetail d;
+
+  /// The borrower's WhiteBank Savings account the loan was paid into.
+  final String? walletAccountNumber;
 
   @override
   Widget build(BuildContext context) {
@@ -150,7 +163,12 @@ class LoanDetailsBody extends StatelessWidget {
                 ),
               ),
           ]),
-          if (d.disbursement != null) ...[gap, DisbursementCard(d.disbursement!)],
+          if (d.disbursement != null) ...[
+              gap,
+              DisbursementCard(d.disbursement!,
+                  walletAccountNumber: walletAccountNumber,
+                  onViewWallet: () => Navigator.of(context).popUntil((r) => r.isFirst)),
+            ],
           if (d.steps.isNotEmpty) ...[
             gap,
             WbCard(title: 'Progress', children: [
@@ -193,8 +211,11 @@ class LoanDetailsBody extends StatelessWidget {
 
 /// Receipt-style card shown once the loan has been disbursed.
 class DisbursementCard extends StatelessWidget {
-  const DisbursementCard(this.x, {super.key});
+  const DisbursementCard(this.x,
+      {super.key, this.walletAccountNumber, this.onViewWallet});
   final Disbursement x;
+  final String? walletAccountNumber;
+  final VoidCallback? onViewWallet;
   @override
   Widget build(BuildContext context) => WbCard(children: [
         Row(children: [
@@ -212,9 +233,18 @@ class DisbursementCard extends StatelessWidget {
             style: const TextStyle(
                 fontSize: 24, fontWeight: FontWeight.w700, color: Brand.inkDark)),
         KvRow('Reference', x.reference),
-        KvRow('Sent to', x.destination, divider: x.disbursedAt != null),
+        KvRow(
+            'Sent to',
+            walletAccountNumber == null || walletAccountNumber!.isEmpty
+                ? x.destination
+                : 'WhiteBank Savings •••• ${last4(walletAccountNumber!)}',
+            divider: x.disbursedAt != null),
         if (x.disbursedAt != null)
           KvRow('Date', formatDateTime(x.disbursedAt!), divider: false),
+        if (onViewWallet != null) ...[
+          const SizedBox(height: 12),
+          SecondaryPill(label: 'View wallet', onPressed: onViewWallet),
+        ],
       ]);
 }
 

@@ -208,7 +208,7 @@ state) and writes an `ActivityEvent` with actor, from, to, time and payload in t
 | Applicant data | `GET /applicants` loan officers only, picker fields only | `security.int.spec.ts` |
 | Abuse and exposure | helmet headers; rate limit (sign-in 20/min); Swagger off in production; DB bound to localhost; `pnpm audit` clean | `security.int.spec.ts` |
 | Demo-only features | passwordless sign-in and `PUT /simulation` (ops only) exist only while `DEMO_MODE` is not `false` | `security.int.spec.ts` |
-| Customer app (add-on) | `/customer/*` routes skip the staff guard and use `CustomerGuard`: only a customer token (`typ: customer`) is accepted, and staff routes reject it (no `id` claim). Every read is scoped to the borrower's own applicant (others' ids return 404); passwords are salted scrypt hashes; sign-up/sign-in 10/min; borrowers see a plain stage and milestones, never scores, rules or staff names | `customer.int.spec.ts`, `progress.spec.ts` |
+| Customer app (add-on) | `/customer/*` routes skip the staff guard and use `CustomerGuard`: only a customer token (`typ: customer`) is accepted, and staff routes reject it (no `id` claim). Every read is scoped to the borrower's own applicant (others' ids return 404); passwords are salted scrypt hashes; sign-up/sign-in 10/min; borrowers see a plain stage and milestones, never scores, rules or staff names. A loan request needs a passed eKYC check (Tencent Cloud eKYC, or simulated); only the outcome is stored, never images or video; the provider redirect page echoes nothing | `customer.int.spec.ts`, `progress.spec.ts`, `tencent-ekyc.adapter.spec.ts` |
 
 The UI hides actions a role cannot take, but nothing depends on that: every rule above holds against the raw API.
 

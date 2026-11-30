@@ -14,6 +14,8 @@ Three resources in the **same region** (e.g. Singapore) so the API reaches the d
    - Health check path: `/health`
    - Env: `DATABASE_URL` (internal URL), `JWT_SECRET` (generate, 32+ chars), `DEMO_MODE=true`, `NODE_ENV=production`,
      `TRUST_PROXY=1`, `WEB_ORIGIN=https://<web-service>.onrender.com`, `NODE_VERSION=22`
+   - Optional, customer-app eKYC: `TENCENT_SECRET_ID`, `TENCENT_SECRET_KEY`, `TENCENT_EKYC_REGION` (e.g. `ap-singapore`),
+     `PUBLIC_API_URL=https://<api-service>.onrender.com`. Without the keys the app uses a simulated eKYC.
 3. **Web – Web Service** (Node, repo root):
    - Build: `corepack enable && pnpm install --frozen-lockfile --prod=false && pnpm --filter @whitebank/contracts build && pnpm --filter @whitebank/web build`
    - Start: `pnpm --filter @whitebank/web start`
@@ -106,7 +108,8 @@ Integration tests boot the real Nest app over HTTP against a throwaway PostgreSQ
 | Disburse | `POST /applications/:id/disburse` (Idempotency-Key) | Loan operations |
 | Case, history, checks | `GET /applications/:id`, `/loan-account`, `/reconciliation`, `/decisions/:id/reproduce` | Any role that can see the case |
 | Simulated failures | `PUT /simulation` `{ provider, mode }` | Loan operations (demo mode only) |
-| Customer app (add-on) | `POST /customer/register`, `/customer/sign-in`; `GET /customer/me`, `/customer/products`, `/customer/applications[/:id]`; `POST /customer/applications` | Borrower (customer token, own data only) |
+| Customer app (add-on) | `POST /customer/register`, `/customer/sign-in`; `GET /customer/me`, `/customer/products`, `/customer/wallet`, `/customer/applications[/:id]`; `POST /customer/applications`; eKYC `POST /customer/ekyc`, `GET /customer/ekyc/latest`, `/customer/ekyc/:id`, `/customer/ekyc/complete` (provider redirect) | Borrower (customer token, own data only) |
+| Identity checks on a case | `GET /applications/:id/identity-checks` | Any role that can see the case |
 
 ## Security settings
 - `JWT_SECRET` is required (32+ random characters); there is no fallback. Tokens carry only the user id; the role

@@ -171,6 +171,84 @@ class ApplicationDetail {
   final Disbursement? disbursement;
 }
 
+class WalletTransaction {
+  WalletTransaction.fromJson(Map<String, dynamic> j)
+      : id = _s(j['id']),
+        type = _s(j['type']),
+        description = _s(j['description']),
+        amountCentavos = _s(j['amountCentavos']),
+        reference = _s(j['reference']),
+        at = _d(j['at']);
+  final String id, type, description, amountCentavos, reference;
+  final DateTime at;
+}
+
+/// Last four characters of an account number ("SIM-CASA-1A2B3C4D" → "3C4D").
+String last4(String s) => s.length > 4 ? s.substring(s.length - 4) : s;
+
+/// The borrower's (simulated) savings account that loans are paid out to.
+class Wallet {
+  Wallet.fromJson(Map<String, dynamic> j)
+      : accountName = _s(j['accountName']),
+        accountNumber = _s(j['accountNumber']),
+        availableBalanceCentavos =
+            _s(j['availableBalanceCentavos']).isEmpty ? '0' : _s(j['availableBalanceCentavos']),
+        simulated = j['simulated'] == true,
+        transactions = [
+          for (final t in (j['transactions'] as List? ?? const []))
+            WalletTransaction.fromJson(t as Map<String, dynamic>)
+        ];
+  final String accountName, accountNumber, availableBalanceCentavos;
+  final bool simulated;
+  final List<WalletTransaction> transactions;
+}
+
+/// An identity verification (eKYC) check.
+class EkycCheck {
+  EkycCheck.fromJson(Map<String, dynamic> j)
+      : id = _s(j['id']),
+        provider = _s(j['provider']),
+        status = _s(j['status']),
+        message = _s(j['message']),
+        similarity = j['similarity'] == null ? null : _s(j['similarity']),
+        documentPassed = j['documentPassed'] is bool ? j['documentPassed'] as bool : null,
+        attempts = _i(j['attempts']),
+        createdAt = _d(j['createdAt']),
+        completedAt = _dn(j['completedAt']),
+        verificationUrl =
+            _s(j['verificationUrl']).isEmpty ? null : _s(j['verificationUrl']);
+  final String id, provider, status, message;
+  final String? similarity, verificationUrl;
+  final bool? documentPassed;
+  final int attempts;
+  final DateTime createdAt;
+  final DateTime? completedAt;
+
+  bool get simulated => provider == 'SIMULATED_EKYC';
+  bool get pending => status == 'PENDING';
+  bool get failed => status == 'FAILED';
+
+  /// PASSED and completed within the last 90 days (what the API requires).
+  bool isVerified([DateTime? now]) {
+    if (status != 'PASSED') return false;
+    final done = completedAt ?? createdAt;
+    return (now ?? DateTime.now()).difference(done) <= const Duration(days: 90);
+  }
+
+  /// "92.5" → "Face match 92.5%", null when no similarity was returned.
+  String? get faceMatchText {
+    final s = similarity?.trim();
+    if (s == null || s.isEmpty) return null;
+    return 'Face match $s%';
+  }
+
+  /// Parses GET /customer/ekyc/latest: an empty body means "never started".
+  static EkycCheck? fromLatest(dynamic body) {
+    if (body is Map<String, dynamic>) return EkycCheck.fromJson(body);
+    return null;
+  }
+}
+
 // ---------------------------------------------------------------- client
 
 class ApiException implements Exception {
@@ -263,7 +341,7 @@ class Api {
       waking.add(false);
     }
     if (res.statusCode >= 200 && res.statusCode < 300) {
-      return res.body.isEmpty ? null : jsonDecode(res.body);
+      return res.body.trim().isEmpty ? null : jsonDecode(res.body);
     }
     final msgs = ApiException.parseMessages(res.body, res.statusCode);
     if (res.statusCode == 401 && auth) {
@@ -334,4 +412,20 @@ class Api {
         'purpose': purpose,
         'consent': true,
       }) as Map<String, dynamic>);
+
+  Future<Wallet> wallet() async =>
+      Wallet.fromJson(await _send('GET', '/customer/wallet') as Map<String, dynamic>);
+
+  /// Starts an identity check; open [EkycCheck.verificationUrl] next.
+  Future<EkycCheck> startEkyc() async =>
+      EkycCheck.fromJson(await _send('POST', '/customer/ekyc') as Map<String, dynamic>);
+
+  /// The latest check, or null when the borrower has never started one.
+  Future<EkycCheck?> latestEkyc() async =>
+      EkycCheck.fromLatest(await _send('GET', '/customer/ekyc/latest'));
+
+  /// One check; a PENDING check is refreshed from the provider by the API.
+  Future<EkycCheck> ekyc(String id) async => EkycCheck.fromJson(
+      await _send('GET', '/customer/ekyc/${Uri.encodeComponent(id)}')
+          as Map<String, dynamic>);
 }

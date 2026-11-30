@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { ProviderUnavailableError, SimulationMode } from '@whitebank/contracts';
 
 /** Every simulated provider. appraisal (F5) and servicing/reminders (F7) are reserved for their tracks. */
-export const PROVIDER_NAMES = ['bureau', 'kycAml', 'ocr', 'statements', 'esign', 'core', 'disbursement', 'appraisal', 'servicing', 'reminders'] as const;
+export const PROVIDER_NAMES = ['bureau', 'kycAml', 'ocr', 'statements', 'esign', 'core', 'disbursement', 'appraisal', 'servicing', 'reminders', 'ekyc'] as const;
 export type ProviderName = (typeof PROVIDER_NAMES)[number];
 
 /** Runtime switch to force outages/timeouts per simulated provider (demo + tests). */

@@ -28,6 +28,25 @@ decision and action stays with staff in the web app.
 | DISBURSED | Disbursed |
 | WITHDRAWN | Withdrawn |
 
+## Identity verification (eKYC)
+Before a borrower can request a loan they pass an identity check: ID document scan, liveness selfie and face match.
+- **Provider:** Tencent Cloud eKYC (FaceID, global edition, web flow) when `TENCENT_SECRET_ID` and `TENCENT_SECRET_KEY` are
+  set; otherwise a SIMULATED adapter behind the same `IdentityVerificationPort` (`ekyc` switch on the Simulated services page).
+- **Flow:** `POST /customer/ekyc` calls `ApplyWebVerificationBizTokenIntl` (CheckMode 1 = OCR + liveness + face compare,
+  `RedirectURL` = `<PUBLIC_API_URL>/customer/ekyc/complete`) and returns Tencent's `VerificationURL`; the app opens it in an
+  in-app browser. Tencent sends the browser back to `/customer/ekyc/complete?token=…`, which records the outcome from
+  `GetWebVerificationResultIntl` and shows a fixed "return to the app" page. The app also refreshes `GET /customer/ekyc/:id`.
+- **Rule:** a loan request needs a PASSED check from the last 90 days (409 otherwise).
+- **Stored:** status, Tencent's result message and code, face-match similarity, whether the document check passed, attempts.
+  Never the selfie video, photos or card images Tencent returns. Requests are signed with TC3-HMAC-SHA256 (`customer/ekyc/tc3.ts`).
+- **Staff:** the case page shows an "Identity verification" card for customer-app cases (`GET /applications/:id/identity-checks`,
+  same visibility as the case).
+
+## Wallet
+The app shows the borrower's **WhiteBank Savings** account (SIMULATED): the same account an unsecured loan pays out to
+(`payoutAccountFor` in `booking.service.ts`). `GET /customer/wallet` returns its number, the available balance and the
+transactions: the loan disbursements credited to it. There is no opening balance or other money movement in this MVP.
+
 ## Endpoints
 | Method | Path | Auth | Notes |
 |---|---|---|---|
@@ -37,6 +56,10 @@ decision and action stays with staff in the web app.
 | GET | `/customer/products` | customer token | unsecured products only (a home loan needs an appraisal arranged by staff) |
 | POST | `/customer/applications` | customer token | `{ productId, amountCentavos, tenorMonths, purpose, consent: true }`; 400 outside product limits, 409 if a request for that product is still open |
 | GET | `/customer/applications` | customer token | own requests, newest first |
+| GET | `/customer/wallet` | customer token | WhiteBank Savings account, balance = disbursements credited to it, transactions newest first |
+| POST | `/customer/ekyc` | customer token | starts an identity check → `{ id, status, …, verificationUrl }`; 503 when the provider is unavailable |
+| GET | `/customer/ekyc/latest`, `/customer/ekyc/:id` | customer token | the borrower's check (empty body when none); a pending one is refreshed from the provider |
+| GET | `/customer/ekyc/complete?token=` | public, 10/min | provider redirect target; records the outcome, shows a fixed page |
 | GET | `/customer/applications/:id` | customer token | own request with `stageDescription`, `steps`, `timeline`, `offer`, `loanAccount`, `disbursement` (payout account masked); 404 for anyone else's |
 
 ## Security
@@ -62,3 +85,4 @@ decision and action stays with staff in the web app.
 ## Limitations
 No email verification, password reset, MFA or push notifications (the app refreshes every 20 s while a request is
 open). The borrower cannot sign the offer, upload documents or withdraw in the app; staff do those in the web app.
+The Tencent eKYC request and result fields follow Tencent's docs; check them against a live sandbox call before relying on them.

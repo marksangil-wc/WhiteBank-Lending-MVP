@@ -60,7 +60,8 @@ void main() {
     });
   });
 
-  testWidgets('Review: Submit is disabled until consent is ticked', (t) async {
+  testWidgets('Review: Submit is disabled until identity is verified and consent ticked',
+      (t) async {
     final product = Product.fromJson({
       'id': 'p1',
       'code': 'PL',
@@ -72,11 +73,23 @@ void main() {
       'annualRateBps': 2400,
     });
     await t.pumpWidget(_wrap(ReviewScreen(
-        product: product, amountCentavos: '5000000', tenorMonths: 12, purpose: 'Repairs')));
+        product: product,
+        amountCentavos: '5000000',
+        tenorMonths: 12,
+        purpose: 'Repairs',
+        loadIdentity: false,
+        initialCheck: EkycCheck.fromJson({
+          'id': 'k1',
+          'provider': 'SIMULATED_EKYC',
+          'status': 'PASSED',
+          'createdAt': DateTime.now().toUtc().toIso8601String(),
+          'completedAt': DateTime.now().toUtc().toIso8601String(),
+        }))));
     FilledButton submit() => t.widget<FilledButton>(
         find.ancestor(of: find.text('Submit request'), matching: find.byType(FilledButton)));
     expect(find.text('₱50,000.00'), findsOneWidget);
     expect(submit().onPressed, isNull);
+    await t.ensureVisible(find.byKey(const Key('consent')));
     await t.tap(find.byKey(const Key('consent')));
     await t.pump();
     expect(submit().onPressed, isNotNull);

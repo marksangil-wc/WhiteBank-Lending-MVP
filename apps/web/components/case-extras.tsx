@@ -1,5 +1,5 @@
 'use client';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { api } from '@/lib/api';
 import { peso } from '@/lib/money';
 import type { SessionUser } from '@/lib/session';
@@ -92,5 +92,36 @@ export function ReviewForm({ id, onDone }: { id: string; onDone: () => void }) {
       {err && <div className="mb-3"><Alert>{err}</Alert></div>}
       <Button type="submit" variant="primary" disabled={busy}>{busy ? 'Saving…' : 'Record review'}</Button>
     </form>
+  );
+}
+
+export interface IdentityCheck {
+  id: string; provider: 'TENCENT_EKYC' | 'SIMULATED_EKYC'; status: 'PENDING' | 'PASSED' | 'FAILED'; message: string | null;
+  similarity: number | null; documentPassed: boolean | null; attempts: number; createdAt: string; completedAt: string | null;
+}
+
+/** Customer-app eKYC (Tencent Cloud, or simulated) for the borrower behind this case. Hidden when there is none. */
+export function IdentityCard({ applicationId }: { applicationId: string }) {
+  const [checks, setChecks] = useState<IdentityCheck[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    api<IdentityCheck[]>(`/applications/${applicationId}/identity-checks`).then(setChecks).catch((e) => setError((e as Error).message));
+  }, [applicationId]);
+  if (error) return <Card title="Identity verification"><Alert>{error}</Alert></Card>;
+  if (!checks?.length) return null;
+  const latest = checks[0];
+  const tone = latest.status === 'PASSED' ? 'ok' : latest.status === 'FAILED' ? 'bad' : 'warn';
+  return (
+    <Card title="Identity verification" aside={latest.provider === 'TENCENT_EKYC' ? <Pill tone="info">Tencent Cloud eKYC</Pill> : <SimTag>SIMULATED eKYC</SimTag>}>
+      <p style={{ margin: '0 0 10px' }}><Pill tone={tone}>{{ PASSED: 'Verified', FAILED: 'Not verified', PENDING: 'In progress' }[latest.status]}</Pill></p>
+      <Kv rows={[
+        ['Result', latest.message ?? '—'],
+        latest.similarity !== null && ['Face match', `${latest.similarity.toFixed(1)}%`],
+        latest.documentPassed !== null && ['ID document', latest.documentPassed ? 'Passed' : 'Failed'],
+        ['Attempts', String(latest.attempts)],
+        ['Completed', latest.completedAt ? new Date(latest.completedAt).toLocaleString() : 'not yet'],
+        checks.length > 1 && ['Earlier checks', checks.slice(1).map((c) => c.status.toLowerCase()).join(', ')],
+      ]} />
+    </Card>
   );
 }

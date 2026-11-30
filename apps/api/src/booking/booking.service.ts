@@ -17,6 +17,14 @@ import { securedChecklistItems, securedPayoutAccount, securedReconcileChecks } f
 
 const KEY_RE = /^[A-Za-z0-9-]{8,100}$/;
 
+/**
+ * The borrower's own WhiteBank savings account (SIMULATED) that an unsecured loan pays out to. The customer app
+ * shows this same account as the borrower's wallet, so a disbursement appears in its balance.
+ */
+export function payoutAccountFor(applicantId: string): string {
+  return `SIM-CASA-${applicantId.slice(0, 8).toUpperCase()}`;
+}
+
 @Injectable()
 export class BookingService {
   constructor(
@@ -41,7 +49,7 @@ export class BookingService {
       const req = await m.save(BookingRequest, m.create(BookingRequest, {
         applicationId: id, principalCentavos: offer.principalCentavos, tenorMonths: offer.tenorMonths, annualRateBps: offer.annualRateBps,
         firstDueDate: firstDueDateFor(today),
-        destinationAccount: (await securedPayoutAccount(m, app)) ?? `SIM-CASA-${app.applicant.id.slice(0, 8).toUpperCase()}`,
+        destinationAccount: (await securedPayoutAccount(m, app)) ?? payoutAccountFor(app.applicant.id),
         preparedBy: { id: user.id } as User,
       }));
       await this.workflow.transition(m, app, 'BOOKING_PENDING', user, 'BOOKING_PREPARED', {

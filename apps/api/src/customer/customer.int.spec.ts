@@ -14,6 +14,13 @@ describe('Customer mobile app API (integration)', () => {
   });
   const productId = async (t: string, code = 'PL-STD') =>
     (await http().get('/customer/products').set(as(t)).expect(200)).body.find((p: { code: string }) => p.code === code)?.id as string | undefined;
+  /** Runs the simulated eKYC flow: start, follow the redirect the provider would send, read the outcome. */
+  const verify = async (t: string) => {
+    const start = await http().post('/customer/ekyc').set(as(t)).expect(201);
+    const url = new URL(start.body.verificationUrl);
+    await http().get(url.pathname + url.search).expect(200);
+    return (await http().get(`/customer/ekyc/${start.body.id}`).set(as(t)).expect(200)).body;
+  };
   const apply = (t: string, body: Record<string, unknown>) => http().post('/customer/applications').set(as(t)).send({ tenorMonths: 24, purpose: 'Kitchen renovation', consent: true, ...body });
 
   beforeAll(async () => {
@@ -62,6 +69,7 @@ describe('Customer mobile app API (integration)', () => {
 
   it('a request lands as a consented MOBILE draft for loan officers, and only its owner can see it', async () => {
     const t = (await register({ fullName: 'Rico Bautista' }).expect(201)).body.token;
+    await verify(t);
     const r = await apply(t, { productId: await productId(t), amountCentavos: PHP(150_000) }).expect(201);
     expect(r.body).toMatchObject({ status: 'DRAFT', stage: 'RECEIVED', stageLabel: 'Received', productName: 'Personal Loan', offer: null, disbursement: null });
     expect(r.body.steps[0]).toEqual({ key: 'RECEIVED', label: 'Request received', state: 'current' });
@@ -81,6 +89,8 @@ describe('Customer mobile app API (integration)', () => {
 
   it('follows the case through staff processing to disbursement', async () => {
     const t = (await register({ fullName: 'Grace Tan', demoProfile: 'prime' }).expect(201)).body.token;
+    await verify(t);
+    expect((await http().get('/customer/wallet').set(as(t)).expect(200)).body).toMatchObject({ availableBalanceCentavos: '0', transactions: [] });
     const { body: req } = await apply(t, { productId: await productId(t), amountCentavos: PHP(120_000) }).expect(201);
     const id = req.id as string;
     const view = async () => (await http().get(`/customer/applications/${id}`).set(as(t)).expect(200)).body;
@@ -108,7 +118,63 @@ describe('Customer mobile app API (integration)', () => {
     expect(done.disbursement.destination).toMatch(/^•••• /);
     expect(done.timeline.map((e: { stage: string }) => e.stage)).toEqual(['RECEIVED', 'CHECKING', 'APPROVED', 'OFFER_SIGNED', 'PREPARING_LOAN', 'DISBURSED']);
 
+    // The payout lands in the borrower's WhiteBank savings account, which the app shows as their wallet.
+    const wallet = (await http().get('/customer/wallet').set(as(t)).expect(200)).body;
+    expect(wallet).toMatchObject({ accountName: 'WhiteBank Savings', availableBalanceCentavos: PHP(120_000) });
+    expect(wallet.transactions).toEqual([expect.objectContaining({ type: 'LOAN_DISBURSEMENT', amountCentavos: PHP(120_000), reference: done.disbursement.reference })]);
+    expect(wallet.accountNumber.slice(-4)).toBe(done.disbursement.destination.slice(-4));
+
     // Finished, so the borrower may request again.
     await apply(t, { productId: await productId(t), amountCentavos: PHP(50_000) }).expect(201);
+  });
+
+  describe('identity verification (simulated eKYC)', () => {
+    it('refuses a loan request until the borrower has passed an identity check', async () => {
+      const t = (await register().expect(201)).body.token;
+      const r = await apply(t, { productId: await productId(t), amountCentavos: PHP(100_000) }).expect(409);
+      expect(r.body.message).toBe('Verify your identity before requesting a loan');
+      expect(await http().get('/customer/ekyc/latest').set(as(t)).expect(200)).toHaveProperty('body', {});
+      const check = await verify(t);
+      expect(check).toMatchObject({ status: 'PASSED', provider: 'SIMULATED_EKYC', documentPassed: true, attempts: 1 });
+      expect(JSON.stringify(check)).not.toMatch(/bizToken|Base64/);
+      expect((await http().get('/customer/ekyc/latest').set(as(t)).expect(200)).body.id).toBe(check.id);
+      await apply(t, { productId: await productId(t), amountCentavos: PHP(100_000) }).expect(201);
+    });
+
+    it('records a failed check, which does not unlock a request', async () => {
+      const t = (await register({ demoProfile: 'sanctions-hit' }).expect(201)).body.token;
+      expect(await verify(t)).toMatchObject({ status: 'FAILED', message: 'Face did not match the ID document' });
+      await apply(t, { productId: await productId(t), amountCentavos: PHP(100_000) }).expect(409);
+    });
+
+    it('reports an unavailable provider as 503 and keeps nothing', async () => {
+      const t = (await register().expect(201)).body.token;
+      h.sim.set('ekyc', 'outage');
+      try {
+        const r = await http().post('/customer/ekyc').set(as(t)).expect(503);
+        expect(r.body.message).toMatch(/Identity verification is unavailable/);
+      } finally { h.sim.set('ekyc', 'ok'); }
+      expect((await http().get('/customer/ekyc/latest').set(as(t)).expect(200)).body).toEqual({});
+    });
+
+    it('keeps checks private to the borrower; the redirect page echoes nothing', async () => {
+      const t = (await register().expect(201)).body.token;
+      const mine = await verify(t);
+      const other = (await register().expect(201)).body.token;
+      await http().get(`/customer/ekyc/${mine.id}`).set(as(other)).expect(404);
+      const bad = await http().get('/customer/ekyc/complete?token=%3Cscript%3Ealert(1)%3C%2Fscript%3E').expect(200);
+      expect(bad.text).toContain('Verification link not recognised');
+      expect(bad.text).not.toContain('<script>');
+    });
+
+    it('shows staff the identity checks of a case they can see, and hides them otherwise', async () => {
+      const t = (await register({ fullName: 'Nina Cruz' }).expect(201)).body.token;
+      await verify(t);
+      const { body: req } = await apply(t, { productId: await productId(t), amountCentavos: PHP(90_000) }).expect(201);
+      const checks = (await http().get(`/applications/${req.id}/identity-checks`).set(as(officer)).expect(200)).body;
+      expect(checks).toEqual([expect.objectContaining({ status: 'PASSED', provider: 'SIMULATED_EKYC', similarity: 92.5 })]);
+      await http().get(`/applications/${req.id}/identity-checks`).set(as(ops)).expect(404); // a draft isn't visible to operations
+      await http().get(`/applications/${req.id}/identity-checks`).set(as(t)).expect(401);
+    });
   });
 });

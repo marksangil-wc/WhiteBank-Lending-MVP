@@ -123,3 +123,5 @@ export interface AppraisalPort {
   appraise(req: AppraisalRequest): Promise<AppraisalResult>;
 }
 export const APPRAISAL_PORT = Symbol('APPRAISAL_PORT');
+
+export * from './collections';

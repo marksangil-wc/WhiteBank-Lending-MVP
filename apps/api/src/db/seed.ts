@@ -40,9 +40,10 @@ export async function seed(ds: DataSource) {
       { fullName: 'Bea Ramirez', dateOfBirth: '1991-03-14', monthlyIncomeCentavos: PHP(70_000), employer: 'Northpoint BPO', employmentMonths: 40, simProfile: 'high-dti' },
     ];
     // Every amount a product allows must be approvable by someone, or escalated cases could only be declined.
+    // Secured products are the exception: amounts above every approver go to the credit committee (PRD F5).
     const approvers = await m.find(User, { where: { role: 'APPROVER' } });
     const top = approvers.reduce((max, u) => (u.authorityLimitCentavos && BigInt(u.authorityLimitCentavos) > max ? BigInt(u.authorityLimitCentavos) : max), 0n);
-    for (const p of await m.find(LoanProduct)) {
+    for (const p of await m.find(LoanProduct, { where: { secured: false } })) {
       if (BigInt(p.maxAmountCentavos) > top) throw new Error(`No approver can approve the ${p.code} maximum; raise an authority limit`);
     }
 

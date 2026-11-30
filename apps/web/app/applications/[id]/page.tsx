@@ -13,11 +13,12 @@ import { peso } from '@/lib/money';
 import { getUser } from '@/lib/session';
 import { slaState, type CaseDetail, type Status } from '@/lib/types';
 import { InfoCard, EscalationCard } from '@/components/case-extras';
+import { HomeLoanCards } from '@/components/home-loan-panel';
 
 const STAGES: Array<{ label: string; statuses: Status[] }> = [
   { label: 'Application', statuses: ['DRAFT'] },
   { label: 'Decision', statuses: ['SUBMITTED', 'AUTO_APPROVED', 'AUTO_DECLINED', 'REFERRED'] },
-  { label: 'Review', statuses: ['INFO_REQUESTED', 'RECOMMENDED', 'ESCALATED'] },
+  { label: 'Review', statuses: ['INFO_REQUESTED', 'RECOMMENDED', 'ESCALATED', 'COMMITTEE_REVIEW'] },
   { label: 'Approved', statuses: ['APPROVED', 'DECLINED'] },
   { label: 'Offer', statuses: ['OFFER_ACCEPTED'] },
   { label: 'Booking', statuses: ['BOOKING_PENDING', 'BOOKED'] },
@@ -32,6 +33,7 @@ const BANNER: Partial<Record<Status, { tone: 'ok' | 'warn' | 'error' | 'info'; t
   INFO_REQUESTED: { tone: 'warn', text: 'Waiting for the borrower’s documents. Record them when they arrive; review continues after the analysis.' },
   RECOMMENDED: { tone: 'info', text: 'Recommendation made. Waiting for an approver within authority.' },
   ESCALATED: { tone: 'warn', text: 'Escalated: above the first approver’s authority. Waiting for a higher approver.' },
+  COMMITTEE_REVIEW: { tone: 'warn', text: 'With the credit committee: above every individual approver’s authority. Decided by majority once the quorum has voted.' },
   APPROVED: { tone: 'ok', text: 'Approved by an approver. The loan officer sends the offer to the borrower for e-signature.' },
   OFFER_ACCEPTED: { tone: 'ok', text: 'The borrower signed the offer (simulated e-signature). Ready for loan operations to book.' },
   DECLINED: { tone: 'error', text: 'Declined by an approver.' },
@@ -91,8 +93,9 @@ export default function CasePage() {
           {escalation && <EscalationCard escalation={escalation} user={user} onChange={load} />}
           {decisions[0] && <DecisionCard caseId={a.id} decision={decisions[0]} />}
           {informationRequests.length > 0 && <InfoCard requests={informationRequests} declaredIncome={a.applicant.monthlyIncomeCentavos} />}
+          {a.product.secured && <HomeLoanCards app={a} user={user} recommendation={recommendations[0]} onChange={load} />}
           <OfferPanel app={a} user={user} onChange={load} />
-          <BookingPanel app={a} user={user} onChange={load} preparedById={[...activity].reverse().find((e) => e.action === 'BOOKING_PREPARED')?.actorId ?? null} />
+          <BookingPanel key={activity.length} app={a} user={user} onChange={load} preparedById={[...activity].reverse().find((e) => e.action === 'BOOKING_PREPARED')?.actorId ?? null} />
           {(recommendations.length > 0 || approvals.length > 0) && (
             <Card title="Review">
               <ul className="space-y-3 text-sm">

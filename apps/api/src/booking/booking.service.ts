@@ -13,6 +13,7 @@ import { ApplicationsService } from '../applications/applications.service';
 import { firstDueDateFor } from '../money/dates';
 import { WorkflowService } from '../workflow/workflow.service';
 import { approvedTerms, decidedRateBps } from '../offers/terms';
+import { securedChecklistItems, securedPayoutAccount, securedReconcileChecks } from '../home-loan/secured';
 
 const KEY_RE = /^[A-Za-z0-9-]{8,100}$/;
 
@@ -39,7 +40,8 @@ export class BookingService {
       const offer = await m.findOneOrFail(Offer, { where: { applicationId: id } });
       const req = await m.save(BookingRequest, m.create(BookingRequest, {
         applicationId: id, principalCentavos: offer.principalCentavos, tenorMonths: offer.tenorMonths, annualRateBps: offer.annualRateBps,
-        firstDueDate: firstDueDateFor(today), destinationAccount: `SIM-CASA-${app.applicant.id.slice(0, 8).toUpperCase()}`,
+        firstDueDate: firstDueDateFor(today),
+        destinationAccount: (await securedPayoutAccount(m, app)) ?? `SIM-CASA-${app.applicant.id.slice(0, 8).toUpperCase()}`,
         preparedBy: { id: user.id } as User,
       }));
       await this.workflow.transition(m, app, 'BOOKING_PENDING', user, 'BOOKING_PREPARED', {
@@ -180,6 +182,7 @@ export class BookingService {
         ok: !!offer && offer.principalCentavos === terms.principalCentavos && offer.tenorMonths === terms.tenorMonths && offer.annualRateBps === rate,
         detail: offer ? `${offer.principalCentavos} / ${offer.tenorMonths} mo / ${offer.annualRateBps} bps` : '—',
       },
+      ...(await securedChecklistItems(m, app)),
     ];
     return { allOk: items.every((i) => i.ok), items };
   }
@@ -225,6 +228,7 @@ export class BookingService {
       const d = await this.ds.getRepository(Disbursement).find({ where: { loanAccountId: account.id } });
       checks.push({ check: 'Disbursements match status', ok: (app.status === 'DISBURSED') === (d.length === 1) && d.length <= 1, detail: `${d.length} disbursement(s)` });
       if (d[0]) checks.push({ check: 'Disbursed amount equals principal', ok: d[0].amountCentavos === account.principalCentavos, detail: d[0].amountCentavos });
+      checks.push(...(await securedReconcileChecks(this.ds.manager, app, d[0])));
     }
     return { status: app.status, allOk: checks.every((c) => c.ok), checks };
   }

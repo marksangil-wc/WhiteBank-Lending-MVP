@@ -15,6 +15,7 @@ import { VISIBLE_STATUSES } from '../workflow/state-machine';
 import { WorkflowService } from '../workflow/workflow.service';
 import { CreateApplicationDto } from './dto';
 import { CONSENT_VERSION } from '../offers/terms';
+import { appraisedValueForSubmit } from '../home-loan/secured';
 
 const OUTCOME_STATUS = { AUTO_APPROVE: 'AUTO_APPROVED', REFER: 'REFERRED', AUTO_DECLINE: 'AUTO_DECLINED' } as const;
 
@@ -84,6 +85,7 @@ export class ApplicationsService {
     if (!pre.consentGivenAt) throw new ConflictException('Record the borrower’s consent before submitting');
     const scanned = await this.ds.getRepository(DocumentExtraction).findOne({ where: { applicationId: id }, order: { createdAt: 'DESC' } });
     if (scanned && !pre.verifiedIncomeCentavos) throw new ConflictException('A payslip was scanned: confirm the verified income before submitting');
+    const appraisedValueCentavos = await appraisedValueForSubmit(this.ds.manager, pre);
 
     const [bureau, aml] = await Promise.all([
       this.bureau.pull(pre.applicant.id).catch(unavailable),
@@ -111,6 +113,8 @@ export class ApplicationsService {
         payslipIncomeCentavos: scanned?.extraction.monthlyIncomeCentavos ?? null,
         automationPaused: (await m.findOneByOrFail(LoanProduct, { id: pre.product.id })).automationPaused,
         ruleset: await this.rulesets.byVersion(pre.rulesetVersion, m),
+        // Only secured products carry these, so personal-loan decision inputs are unchanged (PRD F5).
+        ...(pre.product.secured ? { secured: true, appraisedValueCentavos } : {}),
       };
       const result = decide(inputs);
       // Shadow ruleset (PRD F8): compared with the current LIVE ruleset on the same inputs, with automation on,

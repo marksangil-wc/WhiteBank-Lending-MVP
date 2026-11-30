@@ -15,6 +15,7 @@ const FIELDS: Array<{ k: keyof Editable; label: string; hint: string }> = [
   { k: 'ageMin', label: 'Minimum age', hint: '' },
   { k: 'ageMax', label: 'Maximum age', hint: '' },
   { k: 'incomeMismatchBps', label: 'Income mismatch (bps)', hint: '1000 = 10%' },
+  { k: 'ltvCapBps', label: 'Home loan LTV cap (bps)', hint: '8000 = 80%' },
 ];
 const STATUS_STYLE: Record<Ruleset['status'], string> = {
   LIVE: 'bg-emerald-50 text-emerald-800', SHADOW: 'bg-blue-50 text-blue-800', PENDING_APPROVAL: 'bg-amber-50 text-amber-800',
@@ -39,7 +40,7 @@ export default function Rulesets() {
       const [r, e, p] = await Promise.all([api<Ruleset[]>('/rulesets'), api<ConfigEvent[]>('/config-events'), api<Array<Product & { automationPaused?: boolean }>>('/products')]);
       setRows(r); setEvents(e); setProduct(p.find((x) => x.code === 'PL-STD') ?? p[0]);
       const live = r.find((x) => x.status === 'LIVE');
-      if (live) setForm((f) => (Object.keys(f).length ? f : Object.fromEntries(FIELDS.map(({ k }) => [k, String(live.params[k])]))));
+      if (live) setForm((f) => (Object.keys(f).length ? f : Object.fromEntries(FIELDS.map(({ k }) => [k, String(live.params[k] ?? '')]))));
       // Rebuilt on every load, so a ruleset that left SHADOW no longer shows a report.
       const reports: typeof shadow = {};
       for (const s of r.filter((x) => x.status === 'SHADOW')) {
@@ -93,7 +94,7 @@ export default function Rulesets() {
                 <div className="grid gap-2 text-sm">
                   {r.notes && <p>“{r.notes}”</p>}
                   <dl className="grid grid-cols-2 gap-x-3 gap-y-0.5 sm:grid-cols-4">
-                    {FIELDS.map(({ k, label }) => <div key={k} className="contents"><dt className="text-xs">{label}</dt><dd className="font-mono text-ink-800">{r.params[k]}</dd></div>)}
+                    {FIELDS.map(({ k, label }) => <div key={k} className="contents"><dt className="text-xs">{label}</dt><dd className="font-mono text-ink-800">{r.params[k] ?? '—'}</dd></div>)}
                   </dl>
                   <p className="text-xs">Drafted by {r.createdBy?.name ?? 'system'}{r.approvedBy && <> · approved by {r.approvedBy.name}</>}</p>
                   {r.testReport && (

@@ -16,10 +16,15 @@ export interface RulesetParams {
   approveFrom: number;          // score ≥ this auto-approves
   referFrom: number;            // score ≥ this (and < approveFrom) refers; below declines
   incomeMismatchBps: number;    // verified vs declared income difference that refers, 1000 = 10%
+  /**
+   * Loan-to-value cap for secured products, 8000 = 80% (PRD F5). Rulesets stored before it existed have no value,
+   * and then no LTV rule runs, so their decisions reproduce unchanged.
+   */
+  ltvCapBps?: number;
 }
 
 export const RULESET_V1: RulesetParams = {
-  version: 'ruleset-v1', ageMin: 21, ageMax: 65, dtiCapBps: 4000, thinFileTradelines: 3, approveFrom: 700, referFrom: 600, incomeMismatchBps: 1000,
+  version: 'ruleset-v1', ageMin: 21, ageMax: 65, dtiCapBps: 4000, thinFileTradelines: 3, approveFrom: 700, referFrom: 600, incomeMismatchBps: 1000, ltvCapBps: 8000,
 };
 
 /** Everything the engine reads. Stored verbatim on the DecisionRecord so the outcome can be reproduced. */
@@ -40,6 +45,9 @@ export interface DecisionInputs {
   payslipIncomeCentavos?: string | null;
   /** Product kill switch (PRD F8): every case goes to manual review, except hard policy declines. */
   automationPaused?: boolean;
+  /** Secured product (PRD F5): the LTV rule compares the amount with the appraised collateral value. */
+  secured?: boolean;
+  appraisedValueCentavos?: string | null;
   /** The ruleset the decision ran with, so it can be reproduced after thresholds change. */
   ruleset?: RulesetParams;
 }
@@ -72,6 +80,7 @@ export const REASONS: Record<string, string> = {
   THIN_FILE: 'Credit history is too short to decide automatically.',
   ABOVE_AUTO_LIMIT: 'Amount is above the automatic approval limit.',
   SCORE_IN_REFER_BAND: 'Credit score requires a manual review.',
+  LTV_ABOVE_CAP: 'Loan amount is above the loan-to-value cap for the appraised collateral.',
   SCORE_BELOW_CUTOFF: 'Credit score is below the minimum for this product.',
 };
 
@@ -164,6 +173,12 @@ function evaluate(input: DecisionInputs, params: RulesetParams): DecisionResult 
   rules.push({ code: 'AUTO_LIMIT', name: 'Amount within auto-approval limit', outcome: aboveLimit ? 'REFER' : 'PASS', detail: aboveLimit ? 'Above limit' : 'Within limit' });
   if (aboveLimit) referrals.push('ABOVE_AUTO_LIMIT');
 
+  const ltv = ltvRule(input, params);
+  if (ltv) {
+    rules.push(ltv);
+    if (ltv.outcome === 'REFER') referrals.push('LTV_ABOVE_CAP');
+  }
+
   const reasons = (codes: string[]) => codes.map((code) => ({ code, text: REASONS[code] }));
   const base = { rulesetVersion: params.version, scorecardVersion: SCORECARD_VERSION, ruleResults: rules };
 
@@ -185,4 +200,19 @@ export function scorecard(b: { bureauScore: number; tradelines: number }, employ
   if (dti.lt('0.20')) s += 20; else if (dti.gt('0.30')) s -= 20;
   if (b.tradelines < thinFileTradelines) s -= 30;
   return s;
+}
+
+/**
+ * LTV = amount ÷ appraised value, for secured products when the ruleset has a cap. Exactly at the cap passes.
+ * The detail rounds up to 0.1%, so 80.36% shows as 80.4% and never looks like it passed.
+ */
+export function ltvRule(input: DecisionInputs, params: RulesetParams): RuleResult | null {
+  if (!input.secured || params.ltvCapBps === undefined) return null;
+  const cap = `${new Decimal(params.ltvCapBps).div(100).toString()}%`;
+  if (!input.appraisedValueCentavos || BigInt(input.appraisedValueCentavos) <= 0n) {
+    return { code: 'LTV', name: `Loan-to-value cap ${cap}`, outcome: 'REFER', detail: 'No appraised value' };
+  }
+  const ltv = new Decimal(input.amountCentavos).div(input.appraisedValueCentavos);
+  const above = ltv.gt(new Decimal(params.ltvCapBps).div(10000));
+  return { code: 'LTV', name: `Loan-to-value cap ${cap}`, outcome: above ? 'REFER' : 'PASS', detail: `LTV ${ltv.mul(100).toDecimalPlaces(1, Decimal.ROUND_UP).toFixed(1)}% of appraised value` };
 }

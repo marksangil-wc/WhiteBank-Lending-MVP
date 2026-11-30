@@ -1,0 +1,8 @@
+full_name,date_of_birth,amount,tenor_months,purpose
+Maria Santos,1990-04-12,"150,000.00",24,Home renovation
+Joel Reyes,1997-09-03,80000.50,12,Laptop for freelance work
+Liza Navarro,1988-07-30,300000,36,Clinic equipment
+Maria Santos,1990-04-12,50000,12,Second request in the same email (duplicate)
+Bea Ramirez,1991-03-14,750000,24,Above the product maximum (invalid)
+Juan Dela Cruz,1980-01-01,50000,12,Not a WhiteBank customer (invalid)
+Joel Reyes,1997-02-30,40000.123,twelve,Bad date amount and tenor (invalid)

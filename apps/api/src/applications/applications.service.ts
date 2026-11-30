@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { randomBytes } from 'crypto';
-import { DataSource, In } from 'typeorm';
+import { DataSource, EntityManager, In } from 'typeorm';
 import {
   BUREAU_PORT, BureauPort, KYC_AML_PORT, KycAmlPort, OCR_PORT, PayslipOcrPort, ProviderUnavailableError,
 } from '@whitebank/contracts';
@@ -36,16 +36,39 @@ export class ApplicationsService {
       const applicant = await m.findOne(Applicant, { where: { id: dto.applicantId } });
       if (!applicant) throw new BadRequestException('Unknown applicant');
       validateAgainstProduct(product, BigInt(dto.amountCentavos), dto.tenorMonths);
-
-      // In-flight applications keep the ruleset that was live when they were created (PRD F8).
-      const ruleset = await this.rulesets.live(m);
       const channel = user.role === 'BRANCH_OFFICER' ? 'BRANCH' : 'STAFF';
-      const app = await m.save(Application, m.create(Application, {
-        reference: `WB-${randomBytes(4).toString('hex').toUpperCase()}`,
-        applicant, product, amountCentavos: dto.amountCentavos, tenorMonths: dto.tenorMonths, channel, rulesetVersion: ruleset.version,
-        purpose: dto.purpose, status: 'DRAFT', consentVersion: CONSENT_VERSION, consentGivenAt: new Date(), createdBy: { id: user.id } as User,
-      }));
-      await this.workflow.log(m, app.id, user, 'APPLICATION_CREATED', null, 'DRAFT', { amountCentavos: dto.amountCentavos, tenorMonths: dto.tenorMonths, consentVersion: CONSENT_VERSION, channel, rulesetVersion: ruleset.version });
+      return this.insertDraft(m, { applicant, product, amountCentavos: dto.amountCentavos, tenorMonths: dto.tenorMonths, purpose: dto.purpose }, user, { channel, consent: true });
+    });
+  }
+
+  /**
+   * Inserts a DRAFT inside the caller's transaction and logs it. Callers validate the terms first.
+   * Intake drafts (PRD F4) start without consent; it is recorded later with recordConsent.
+   */
+  async insertDraft(m: EntityManager, d: DraftTerms, user: AuthUser, opts: { channel: Application['channel']; consent: boolean; payload?: Record<string, unknown> }) {
+    // In-flight applications keep the ruleset that was live when they were created (PRD F8).
+    const ruleset = await this.rulesets.live(m);
+    const consentVersion = opts.consent ? CONSENT_VERSION : null;
+    const app = await m.save(Application, m.create(Application, {
+      reference: `WB-${randomBytes(4).toString('hex').toUpperCase()}`,
+      applicant: d.applicant, product: d.product, amountCentavos: d.amountCentavos, tenorMonths: d.tenorMonths, channel: opts.channel, rulesetVersion: ruleset.version,
+      purpose: d.purpose, status: 'DRAFT', consentVersion, consentGivenAt: opts.consent ? new Date() : null, createdBy: { id: user.id } as User,
+    }));
+    await this.workflow.log(m, app.id, user, 'APPLICATION_CREATED', null, 'DRAFT', { amountCentavos: d.amountCentavos, tenorMonths: d.tenorMonths, consentVersion, channel: opts.channel, rulesetVersion: ruleset.version, ...opts.payload });
+    return app;
+  }
+
+  /** PRD INT-006: records the borrower's consent on a draft captured without it (email or file intake). */
+  async recordConsent(id: string, user: AuthUser) {
+    await this.getVisible(id, user);
+    return this.ds.transaction(async (m) => {
+      const app = await m.findOne(Application, { where: { id }, lock: { mode: 'pessimistic_write' }, loadEagerRelations: false });
+      if (!app || app.status !== 'DRAFT') throw new ConflictException(`Case is ${app?.status}; consent is recorded on drafts`);
+      if (app.consentGivenAt) throw new ConflictException('Borrower consent is already recorded');
+      app.consentVersion = CONSENT_VERSION;
+      app.consentGivenAt = new Date();
+      await m.save(Application, app);
+      await this.workflow.log(m, id, user, 'CONSENT_RECORDED', 'DRAFT', 'DRAFT', { consentVersion: CONSENT_VERSION });
       return app;
     });
   }
@@ -58,6 +81,7 @@ export class ApplicationsService {
   async submit(id: string, user: AuthUser, asOf = new Date()) {
     const pre = await this.getVisible(id, user);
     if (pre.status !== 'DRAFT') throw new ConflictException(`Case is ${pre.status}; only drafts can be submitted`);
+    if (!pre.consentGivenAt) throw new ConflictException('Record the borrower’s consent before submitting');
     const scanned = await this.ds.getRepository(DocumentExtraction).findOne({ where: { applicationId: id }, order: { createdAt: 'DESC' } });
     if (scanned && !pre.verifiedIncomeCentavos) throw new ConflictException('A payslip was scanned: confirm the verified income before submitting');
 
@@ -214,7 +238,14 @@ export class ApplicationsService {
   }
 }
 
+interface DraftTerms { applicant: Applicant; product: LoanProduct; amountCentavos: string; tenorMonths: number; purpose: string }
+
 export function validateAgainstProduct(p: LoanProduct, amount: bigint, tenor: number) {
+  const errors = productLimitErrors(p, amount, tenor);
+  if (errors.length) throw new BadRequestException(errors);
+}
+
+export function productLimitErrors(p: LoanProduct, amount: bigint, tenor: number) {
   const errors: string[] = [];
   if (amount < BigInt(p.minAmountCentavos) || amount > BigInt(p.maxAmountCentavos)) {
     errors.push(`Amount must be between ₱${peso(p.minAmountCentavos)} and ₱${peso(p.maxAmountCentavos)}`);
@@ -222,7 +253,7 @@ export function validateAgainstProduct(p: LoanProduct, amount: bigint, tenor: nu
   if (tenor < p.minTenorMonths || tenor > p.maxTenorMonths) {
     errors.push(`Tenor must be between ${p.minTenorMonths} and ${p.maxTenorMonths} months`);
   }
-  if (errors.length) throw new BadRequestException(errors);
+  return errors;
 }
 
 function peso(c: string) {

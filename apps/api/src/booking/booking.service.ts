@@ -51,18 +51,22 @@ export class BookingService {
    */
   async confirm(id: string, key: string | undefined, user: AuthUser) {
     assertKey(key);
+    const app = await this.apps.getVisible(id, user);
+    const keyOwner = await this.ds.getRepository(LoanAccount).findOne({ where: { bookingIdempotencyKey: key } });
+    if (keyOwner && keyOwner.applicationId !== id) throw keyReused();
     const replay = await this.replayBooking(id, key);
     if (replay) return replay;
 
-    const app = await this.apps.getVisible(id, user);
     if (app.status !== 'BOOKING_PENDING') throw new ConflictException(`Case is ${app.status}; prepare the booking first`);
     const req = await this.ds.getRepository(BookingRequest).findOneByOrFail({ applicationId: id });
     if (req.preparedBy.id === user.id) throw new ForbiddenException('Maker-checker: you prepared this booking, so another operations user must confirm it');
 
     let booked: CoreBookingResult;
     try {
+      // The core gets a server-side key fixed per booking request, so every retry (any user, any client key)
+      // reaches the same core loan, even after a lost response.
       booked = await this.core.bookLoan({
-        idempotencyKey: key, applicationId: id, customerRef: app.applicant.id,
+        idempotencyKey: coreKey(req), applicationId: id, customerRef: app.applicant.id,
         principalCentavos: req.principalCentavos, annualRateBps: req.annualRateBps, tenorMonths: req.tenorMonths, firstDueDate: req.firstDueDate,
       });
     } catch (e) {
@@ -100,23 +104,27 @@ export class BookingService {
         const again = await this.replayBooking(id, key);
         if (again) return again;
       }
+      if (isUniqueViolation(e)) throw keyReused();
       throw e;
     }
   }
 
   async disburse(id: string, key: string | undefined, user: AuthUser) {
     assertKey(key);
+    const app = await this.apps.getVisible(id, user);
+    const existing = await this.ds.getRepository(Disbursement).findOne({ where: { idempotencyKey: key } });
+    const mine = await this.ds.getRepository(LoanAccount).findOne({ where: { applicationId: id } });
+    if (existing && existing.loanAccountId !== mine?.id) throw keyReused();
     const replay = await this.replayDisbursement(id, key);
     if (replay) return replay;
 
-    const app = await this.apps.getVisible(id, user);
     if (app.status !== 'BOOKED') throw new ConflictException(`Case is ${app.status}; only booked loans can be disbursed`);
     const account = await this.ds.getRepository(LoanAccount).findOneByOrFail({ applicationId: id });
     const req = await this.ds.getRepository(BookingRequest).findOneByOrFail({ applicationId: id });
 
     let sent;
     try {
-      sent = await this.payments.disburse({ idempotencyKey: key, accountNumber: account.accountNumber, amountCentavos: account.principalCentavos, destination: req.destinationAccount });
+      sent = await this.payments.disburse({ idempotencyKey: `pay-${account.id}`, accountNumber: account.accountNumber, amountCentavos: account.principalCentavos, destination: req.destinationAccount });
     } catch (e) {
       if (!(e instanceof ProviderUnavailableError)) throw e;
       await this.ds.transaction((m) => this.workflow.log(m, id, user, 'DISBURSEMENT_FAILED', 'BOOKED', 'BOOKED', { provider: 'disbursement', mode: e.mode, idempotencyKey: key }));
@@ -139,6 +147,7 @@ export class BookingService {
         const again = await this.replayDisbursement(id, key);
         if (again) return again;
       }
+      if (isUniqueViolation(e)) throw keyReused();
       throw e;
     }
   }
@@ -215,6 +224,13 @@ export class BookingService {
     Object.assign(locked, { applicant: full.applicant, product: full.product });
     return locked;
   }
+}
+
+function coreKey(req: BookingRequest) { return `bk-${req.id}`; }
+
+/** A client key belongs to one case; reusing it elsewhere is refused instead of replaying the wrong result. */
+function keyReused() {
+  return new ConflictException({ statusCode: 409, error: 'IDEMPOTENCY_KEY_REUSED', message: 'This Idempotency-Key was already used for a different case. Use a new key for this case.' });
 }
 
 function assertKey(key: string | undefined): asserts key is string {

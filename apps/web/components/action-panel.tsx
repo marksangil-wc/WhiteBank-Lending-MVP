@@ -18,7 +18,7 @@ export function ActionPanel({ detail, user, onChange }: { detail: CaseDetail; us
     if (!pending) return;
     setBusy(true); setError(null);
     try { await pending.run(); setPending(null); onChange(); }
-    catch (e) { setPending(null); setError({ msg: (e as Error).message, code: e instanceof ApiError ? e.code : undefined }); }
+    catch (e) { setPending(null); setError({ msg: (e as Error).message, code: e instanceof ApiError ? e.code : undefined }); onChange(); }
     finally { setBusy(false); }
   }
   const post = (path: string, body?: object) => api(`/applications/${a.id}/${path}`, { method: 'POST', body: body ? JSON.stringify(body) : undefined });
@@ -32,7 +32,8 @@ export function ActionPanel({ detail, user, onChange }: { detail: CaseDetail; us
     const rec = recommendations[0];
     const amount = rec?.action === 'COUNTER_OFFER' ? rec.counterAmountCentavos! : a.amountCentavos;
     const tenor = rec?.action === 'COUNTER_OFFER' ? rec.counterTenorMonths! : a.tenorMonths;
-    const over = user.authorityLimitCentavos !== null && BigInt(amount) > BigInt(user.authorityLimitCentavos);
+    // Same rule as the server: no limit means no approval authority.
+    const over = user.authorityLimitCentavos === null || BigInt(amount) > BigInt(user.authorityLimitCentavos);
     content = <DecideForm amount={amount} tenor={tenor} limit={user.authorityLimitCentavos} overLimit={over} canEscalate={a.status === 'RECOMMENDED'} recDecline={rec?.action === 'DECLINE'}
       onDecide={(body) => setPending({
         title: body.decision === 'APPROVE' ? `Approve ${peso(amount)}?` : 'Decline this application?',
@@ -122,7 +123,7 @@ function DecideForm({ amount, tenor, limit, overLimit, canEscalate, recDecline, 
   const [reason, setReason] = useState(''); const [note, setNote] = useState(''); const [err, setErr] = useState<string | null>(null);
   return (
     <div className="grid gap-3 text-sm">
-      <p>Approving <b className="text-ink-800">{peso(amount)}</b> over <b className="text-ink-800">{tenor} months</b>. Your authority: <b className="text-ink-800">{peso(limit)}</b>.</p>
+      <p>Approving <b className="text-ink-800">{peso(amount)}</b> over <b className="text-ink-800">{tenor} months</b>. Your authority: <b className="text-ink-800">{limit === null ? 'none' : peso(limit)}</b>.</p>
       {overLimit && <Alert tone="warn">This is above your authority. You can decline or escalate it; the server blocks an approval.</Alert>}
       {recDecline && (
         <div>
@@ -133,11 +134,12 @@ function DecideForm({ amount, tenor, limit, overLimit, canEscalate, recDecline, 
           </select>
         </div>
       )}
-      <div><label htmlFor="a-note" className="text-sm font-medium">Note{reason === 'OTHER' && <Required />}</label><textarea id="a-note" rows={2} className={inputCls} value={note} onChange={(e) => setNote(e.target.value)} /></div>
+      <div><label htmlFor="a-note" className="text-sm font-medium">Note{reason === 'OTHER' && <Required />}</label><textarea id="a-note" rows={2} maxLength={1000} className={inputCls} value={note} onChange={(e) => setNote(e.target.value)} required={reason === 'OTHER'} aria-required={reason === 'OTHER'} /></div>
       {err && <Alert>{err}</Alert>}
       <div className="flex flex-wrap gap-2">
         <Button variant="primary" onClick={() => {
           if (recDecline && !reason) return setErr('Choose an override reason to approve against the recommendation');
+          if (reason === 'OTHER' && !note.trim()) return setErr('Add a note for reason "Other"');
           setErr(null); onDecide({ decision: 'APPROVE', overrideReasonCode: reason || undefined, note: note || undefined });
         }}>Approve</Button>
         <Button variant="danger" onClick={() => onDecide({ decision: 'DECLINE', note: note || undefined })}>Decline</Button>

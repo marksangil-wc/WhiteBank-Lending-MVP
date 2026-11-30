@@ -38,7 +38,8 @@ wrong.** The test was corrected, not the code. Five property tests now check, fo
 | Data source read `DATABASE_URL` at import | Two test suites migrated the same database in parallel and failed | App reads the URL at startup; each suite gets its own database |
 | `as never` cast to silence a type error | Self-review against the no-silenced-checks rule, before commit | Replaced with the real `PostgresConnectionOptions` type |
 | Booking schedule only in the confirm response | Browser check: schedule vanished after refresh (persistence requirement) | Added `GET /applications/:id/loan-account` and a test |
-| Retry message exposed "Idempotency-Key" to staff | Browser check of the failure demo | Plain-language retry message |
+| Approver could approve a sanctions decline after a *decline* recommendation | Independent review agents, then reproduced (201 APPROVED) | Hard-decline check also at the approver's decision; regression test |
+| Provider idempotency keyed by client key only | Same review: key reuse across cases → 500; timeout + new key → stuck | Server-side provider key per case; 409 on reuse; three regression tests that fail on the old code |
 
 ## What is AI-assisted vs owned by me
 
@@ -49,6 +50,6 @@ wrong.** The test was corrected, not the code. Five property tests now check, fo
 
 ## Limitations of this evidence
 
-Verification is by automated tests (94 API, 17 web), one independent calculation and manual browser walks of F2,
-the failure retry and phone layout; there is no external code review or load test. The concurrency tests prove
+Verification is by automated tests (101 API, 17 web), one independent calculation, an independent multi-agent code review, and manual browser walks of F2,
+the failure retry and phone layout; there is no human code review or load test. The concurrency tests prove
 behaviour on one PostgreSQL instance only. The AI session transcript is the full record; this page summarises it.

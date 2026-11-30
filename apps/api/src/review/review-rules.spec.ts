@@ -1,6 +1,6 @@
 import { BadRequestException, ForbiddenException, UnprocessableEntityException } from '@nestjs/common';
 import type { DecisionRecord, Recommendation } from '../entities';
-import { assertMakerChecker, assertWithinAuthority, checkApproverOverride, checkRecommendationOverride } from './review-rules';
+import { assertMakerChecker, assertNoHardDecline, assertWithinAuthority, checkApproverOverride, checkRecommendationOverride } from './review-rules';
 
 const dec = (outcome: DecisionRecord['outcome'], codes: string[] = []) => ({ outcome, reasonCodes: codes.map((code) => ({ code, text: code })) }) as DecisionRecord;
 
@@ -21,6 +21,16 @@ describe('review rules', () => {
     });
     it('agreeing with a decline is not an override', () => {
       expect(checkRecommendationOverride(dec('AUTO_DECLINE', ['SANCTIONS_MATCH']), 'DECLINE')).toEqual({ isOverride: false });
+    });
+  });
+
+  describe('assertNoHardDecline', () => {
+    it.each(['SANCTIONS_MATCH', 'AGE_OUT_OF_RANGE'])('refuses any approval of a %s decline', (code) => {
+      expect(() => assertNoHardDecline(dec('AUTO_DECLINE', ['DTI_ABOVE_CAP', code]))).toThrow(UnprocessableEntityException);
+    });
+    it('allows soft declines and non-declines', () => {
+      expect(() => assertNoHardDecline(dec('AUTO_DECLINE', ['DTI_ABOVE_CAP']))).not.toThrow();
+      expect(() => assertNoHardDecline(dec('REFER', ['THIN_FILE']))).not.toThrow();
     });
   });
 

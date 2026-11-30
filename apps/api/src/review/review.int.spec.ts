@@ -105,6 +105,17 @@ describe('Review and approval API (integration)', () => {
       expect(r.body.message).toMatch(/SANCTIONS_MATCH/);
     });
 
+    it('regression: an approver cannot approve a sanctions decline via a DECLINE recommendation', async () => {
+      const { id } = await submitted('Ramon Cruz', 50_000, 12);
+      await http().post(`/applications/${id}/recommend`).set(as(officer)).send({ action: 'DECLINE' }).expect(201);
+      const r = await http().post(`/applications/${id}/decide`).set(as(approver)).send({ decision: 'APPROVE', overrideReasonCode: 'EXISTING_RELATIONSHIP' }).expect(422);
+      expect(r.body.message).toMatch(/SANCTIONS_MATCH/);
+      const d = await http().get(`/applications/${id}`).set(as(approver));
+      expect(d.body.application.status).toBe('RECOMMENDED');
+      expect(d.body.approvals).toHaveLength(0);
+      await http().post(`/applications/${id}/decide`).set(as(approver)).send({ decision: 'DECLINE' }).expect(201);
+    });
+
     it('an approver approving against a decline recommendation needs a reason', async () => {
       const { id } = await submitted('Joel Reyes', 100_000, 24);
       await http().post(`/applications/${id}/recommend`).set(as(officer)).send({ action: 'DECLINE', note: 'Weak file' }).expect(201);

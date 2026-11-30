@@ -31,6 +31,8 @@ Open http://localhost:3000, pick a seeded user (demo sign-in, no passwords).
 4. **Failure** – *Simulated services* → core banking `timeout`. Olive confirms → warning, nothing duplicated.
    Set core back to `ok`, press Confirm again → booked with the same core loan. Case history shows both.
 5. **Bureau outage** – set bureau `outage`, submit Maria → referred with `BUREAU_UNAVAILABLE`, not declined.
+6. **Auto-decline** – submit Ramon Cruz, ₱50,000 / 12 months → auto-declined `SANCTIONS_MATCH`; no override or
+   approval can reverse it (422).
 
 ## Tests
 ```bash
@@ -48,7 +50,7 @@ Integration tests boot the real Nest app over HTTP against a throwaway PostgreSQ
 | Approve / decline / escalate | `POST /applications/:id/decide`, `/escalate` | Approver |
 | Prepare / confirm booking | `POST /applications/:id/booking/prepare`, `/booking/confirm` (Idempotency-Key) | Loan operations (two users) |
 | Disburse | `POST /applications/:id/disburse` (Idempotency-Key) | Loan operations |
-| Case, history, checks | `GET /applications/:id`, `/reconciliation`, `/decisions/:id/reproduce` | Any role that can see the case |
+| Case, history, checks | `GET /applications/:id`, `/loan-account`, `/reconciliation`, `/decisions/:id/reproduce` | Any role that can see the case |
 | Simulated failures | `PUT /simulation` `{ provider, mode }` | Any signed-in user (demo only) |
 
 ## Money

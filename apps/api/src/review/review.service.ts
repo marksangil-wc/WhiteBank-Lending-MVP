@@ -6,7 +6,7 @@ import { AuthUser } from '../auth/auth.guard';
 import { ApplicationsService, validateAgainstProduct } from '../applications/applications.service';
 import { WorkflowService } from '../workflow/workflow.service';
 import { ApproveDto, EscalateDto, RecommendDto } from './dto';
-import { assertMakerChecker, assertWithinAuthority, checkApproverOverride, checkRecommendationOverride } from './review-rules';
+import { assertMakerChecker, assertNoHardDecline, assertWithinAuthority, checkApproverOverride, checkRecommendationOverride } from './review-rules';
 
 @Injectable()
 export class ReviewService {
@@ -47,6 +47,7 @@ export class ReviewService {
       if (!['RECOMMENDED', 'ESCALATED'].includes(app.status)) throw new ConflictException(`Case is ${app.status}; there is no recommendation to decide`);
       const rec = await this.latestRecommendation(m, id);
       assertMakerChecker(rec.preparedBy.id, user.id);
+      if (dto.decision === 'APPROVE') assertNoHardDecline(await this.latestDecision(m, id));
       const { isOverride } = checkApproverOverride(rec, dto.decision, dto.overrideReasonCode, dto.note);
 
       const amount = rec.action === 'COUNTER_OFFER' ? rec.counterAmountCentavos! : app.amountCentavos;

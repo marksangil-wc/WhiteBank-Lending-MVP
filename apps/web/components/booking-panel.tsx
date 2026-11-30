@@ -13,17 +13,22 @@ export function BookingPanel({ app: a, user, onChange }: { app: Application; use
   const [recon, setRecon] = useState<Reconciliation | null>(null);
   const [pending, setPending] = useState<Action | null>(null);
   const [busy, setBusy] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ tone: 'error' | 'warn' | 'ok'; text: string } | null>(null);
   const ops = user.role === 'LOAN_OPERATIONS';
   const booked = a.status === 'BOOKED' || a.status === 'DISBURSED';
 
   const loadBooked = useCallback(async () => {
     if (!booked) return;
-    const [acc, rec] = await Promise.all([
-      api<{ loanAccount: LoanAccount; schedule: ScheduleLine[]; disbursement: Disbursement | null }>(`/applications/${a.id}/loan-account`).catch(() => null),
-      api<Reconciliation>(`/applications/${a.id}/reconciliation`).catch(() => null),
-    ]);
-    setAccount(acc); setRecon(rec);
+    try {
+      const [acc, rec] = await Promise.all([
+        api<{ loanAccount: LoanAccount; schedule: ScheduleLine[]; disbursement: Disbursement | null }>(`/applications/${a.id}/loan-account`),
+        api<Reconciliation>(`/applications/${a.id}/reconciliation`),
+      ]);
+      setAccount(acc); setRecon(rec); setLoadError(null);
+    } catch (e) {
+      setLoadError(`Could not load the loan account: ${(e as Error).message}`);
+    }
   }, [a.id, booked]);
   useEffect(() => { loadBooked(); }, [loadBooked, a.status]);
 
@@ -63,6 +68,7 @@ export function BookingPanel({ app: a, user, onChange }: { app: Application; use
     <Card title="Booking and disbursement" aside={<span className="rounded bg-amber-100 px-1.5 text-xs font-bold text-amber-900">Core and payments SIMULATED</span>}>
       <div className="grid gap-3">
         {msg && <Alert tone={msg.tone}>{msg.text}</Alert>}
+        {loadError && <Alert>{loadError} <button className="ml-1 font-bold underline" onClick={() => loadBooked()}>Try again</button></Alert>}
         {showOpsActions && (
           <div className="flex flex-wrap items-center gap-2">
             {(a.status === 'AUTO_APPROVED' || a.status === 'APPROVED') && <Button variant="primary" onClick={() => setPending('prepare')}>Prepare booking</Button>}

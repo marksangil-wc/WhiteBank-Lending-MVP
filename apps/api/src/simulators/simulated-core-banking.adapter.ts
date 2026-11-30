@@ -25,6 +25,7 @@ export class SimulatedCoreBankingAdapter implements CoreBankingPort {
     const existing = await this.loans.findOne({ where: { idempotencyKey: req.idempotencyKey } });
     let result: CoreBookingResult;
     if (existing) {
+      if (existing.applicationId !== req.applicationId) throw new ConflictException('Core: this idempotency key belongs to a different application');
       result = existing.result;
     } else {
       const other = await this.loans.findOne({ where: { applicationId: req.applicationId } });
@@ -45,7 +46,7 @@ export class SimulatedCoreBankingAdapter implements CoreBankingPort {
         if (!isUniqueViolation(e)) throw e;
         // Lost a race with a concurrent request: same key → return its loan; different key → refuse.
         const winner = await this.loans.findOne({ where: { idempotencyKey: req.idempotencyKey } });
-        if (!winner) throw new ConflictException('Core already holds a loan for this application under a different key');
+        if (!winner || winner.applicationId !== req.applicationId) throw new ConflictException('Core already holds a loan for this application under a different key');
         result = winner.result;
       }
     }

@@ -15,6 +15,7 @@ export class SimulatedDisbursementAdapter implements DisbursementPort {
     const mode = this.sim.get('disbursement');
     if (mode === 'outage') throw new ProviderUnavailableError('disbursement', 'outage');
     let row = await this.rows.findOne({ where: { idempotencyKey: req.idempotencyKey } });
+    if (row && row.accountNumber !== req.accountNumber) throw new ConflictException('Payments: this idempotency key belongs to a different loan account');
     if (!row) {
       if (await this.rows.findOne({ where: { accountNumber: req.accountNumber } })) {
         throw new ConflictException('This loan account was already paid out under a different key');
@@ -25,7 +26,7 @@ export class SimulatedDisbursementAdapter implements DisbursementPort {
       } catch (e) {
         if (!isUniqueViolation(e)) throw e;
         const winner = await this.rows.findOne({ where: { idempotencyKey: req.idempotencyKey } });
-        if (!winner) throw new ConflictException('This loan account was already paid out under a different key');
+        if (!winner || winner.accountNumber !== req.accountNumber) throw new ConflictException('This loan account was already paid out under a different key');
         row = winner;
       }
     }

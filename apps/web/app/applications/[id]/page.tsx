@@ -41,10 +41,12 @@ export default function CasePage() {
   const [error, setError] = useState<string | null>(null);
   const user = typeof window !== 'undefined' ? getUser() : null;
 
-  const load = useCallback(() => api<CaseDetail>(`/applications/${id}`).then(setData).catch((e) => setError(e.message)), [id]);
+  const load = useCallback(() => api<CaseDetail>(`/applications/${id}`)
+    .then((d) => { setData(d); setError(null); })
+    .catch((e) => setError(e.message)), [id]);
   useEffect(() => { load(); }, [load]);
 
-  if (error) return <Shell><Alert>{error}</Alert><p className="mt-3 text-sm"><Link className="underline" href="/queue">Back to queue</Link></p></Shell>;
+  if (error && !data) return <Shell><Alert>{error}</Alert><p className="mt-3 text-sm"><Link className="underline" href="/queue">Back to queue</Link></p></Shell>;
   if (!data || !user) return <Shell><p className="text-sm">Loading…</p></Shell>;
   const { application: a, decisions, recommendations, approvals, activity } = data;
   const stageIdx = STAGES.findIndex((s) => s.statuses.includes(a.status));
@@ -72,6 +74,7 @@ export default function CasePage() {
           <li key={s.label} className={`min-w-[92px] flex-1 rounded-md px-2 py-1.5 text-xs font-bold ${i < stageIdx ? 'bg-indigo-50 text-indigo-800' : i === stageIdx ? (stopped ? 'bg-red-50 text-red-800' : 'bg-ink-800 text-white') : 'bg-slate-100 text-slate-400'}`} aria-current={i === stageIdx ? 'step' : undefined}>{s.label}</li>
         ))}
       </ol>
+      {error && <div className="mb-3"><Alert>Could not refresh this case: {error}. <button className="font-bold underline" onClick={() => load()}>Try again</button></Alert></div>}
       {banner && <div className="mb-4"><Alert tone={banner.tone}>{banner.text}</Alert></div>}
 
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(300px,1fr)]">

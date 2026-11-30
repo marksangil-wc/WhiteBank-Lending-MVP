@@ -22,10 +22,19 @@ export type RecAction = 'APPROVE' | 'DECLINE' | 'COUNTER_OFFER';
  */
 export function checkRecommendationOverride(decision: DecisionRecord, action: RecAction, reason?: string | null, note?: string | null) {
   if (decision.outcome !== 'AUTO_DECLINE' || action === 'DECLINE') return { isOverride: false };
-  const hard = decision.reasonCodes.filter((r) => NON_OVERRIDABLE.has(r.code));
-  if (hard.length) throw new UnprocessableEntityException(`Cannot override a hard policy decline (${hard.map((r) => r.code).join(', ')})`);
+  assertNoHardDecline(decision);
   requireReason(reason, note, 'Approving an automatically declined case');
   return { isOverride: true };
+}
+
+/**
+ * A hard policy decline can never end in an approval, whoever approves it and whatever was recommended.
+ * Checked at recommendation and again at the approver's decision.
+ */
+export function assertNoHardDecline(decision: DecisionRecord) {
+  if (decision.outcome !== 'AUTO_DECLINE') return;
+  const hard = decision.reasonCodes.filter((r) => NON_OVERRIDABLE.has(r.code));
+  if (hard.length) throw new UnprocessableEntityException(`Cannot override a hard policy decline (${hard.map((r) => r.code).join(', ')})`);
 }
 
 /** An approver approving against a DECLINE recommendation is also an override. */

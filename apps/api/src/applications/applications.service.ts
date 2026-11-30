@@ -86,17 +86,13 @@ export class ApplicationsService {
 
   async list(user: AuthUser) {
     const repo = this.ds.getRepository(Application);
-    const where: object[] = [{ status: In(VISIBLE_STATUSES[user.role]) }];
-    if (user.role === 'LOAN_OFFICER') where.push({ createdBy: { id: user.id } });
-    return repo.find({ where, order: { updatedAt: 'DESC' } });
+    return repo.find({ where: { status: In(VISIBLE_STATUSES[user.role]) }, order: { updatedAt: 'DESC' } });
   }
 
   /** Returns 404 for cases outside the caller's role, so their existence is not leaked. */
   async getVisible(id: string, user: AuthUser) {
-    const app = await this.ds.getRepository(Application).findOne({ where: { id }, relations: { createdBy: true } });
-    if (!app) throw new NotFoundException('Case not found');
-    const visible = VISIBLE_STATUSES[user.role].includes(app.status) || (user.role === 'LOAN_OFFICER' && app.createdBy?.id === user.id);
-    if (!visible) throw new NotFoundException('Case not found');
+    const app = await this.ds.getRepository(Application).findOne({ where: { id } });
+    if (!app || !VISIBLE_STATUSES[user.role].includes(app.status)) throw new NotFoundException('Case not found');
     return app;
   }
 

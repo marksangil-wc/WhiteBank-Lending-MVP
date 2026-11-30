@@ -163,13 +163,13 @@ state) and writes an `ActivityEvent` with actor, from, to, time and payload in t
 | Control | Where it is enforced | Test |
 |---|---|---|
 | Signed-in user | Global `AuthGuard` (JWT); every route except sign-in and health | `auth.guard.spec.ts`, 401 tests |
-| Role per action | `@Roles(...)` on each route; plus the role list on each state transition | 403 tests for every role/action pair in the F2 path |
-| Case visibility | `ApplicationsService.getVisible`: status set per role; out-of-role cases return **404** so their existence is not leaked | `applications.int.spec.ts` |
+| Role per action | `@Roles(...)` on each route; plus the role list on each state transition | 403 tests: officer approve, approver recommend, ops recommend/approve, officer/approver create, approver submit, officer/approver book |
+| Case visibility | `ApplicationsService.getVisible`: status set per role; out-of-role cases return **404** so their existence is not leaked. Loan officers share one team queue (as in the prototype) | `applications.int.spec.ts` |
 | Maker-checker: approval | `assertMakerChecker(preparedBy, decider)` in `ReviewService.decide` | `review-rules.spec.ts` |
 | Maker-checker: booking | `BookingService.confirm` refuses the preparer | `booking.int.spec.ts` |
 | Authority limit | `assertWithinAuthority` reads the approver's limit from the DB, not the token | at-limit passes, +1 centavo fails; ₱200k blocked for Ana |
 | Escalation | only above your own limit; only a covering approver can approve | `review.int.spec.ts` |
-| Overrides | `review-rules.ts`: reason required; sanctions/age never | unit + integration |
+| Overrides | `review-rules.ts`: reason required; sanctions/age declines can never end in an approval, checked at recommendation **and** at the approver's decision | unit + integration (regression for the decline-recommendation path) |
 | Input | `ValidationPipe` (whitelist, forbid unknown fields); centavos as digit strings; product limits re-checked server-side | 400 tests |
 | Concurrency | `SELECT … FOR UPDATE` on the case row + status re-check + unique constraints | concurrent submit, approve, confirm tests |
 
@@ -194,13 +194,14 @@ half-up; principal = instalment − interest; the last month takes the remaining
 **D2. Duplicate protection = client idempotency key + idempotent providers + DB uniqueness + row lock.**
 *Alternatives:* status check only ("if BOOKED, refuse"); a distributed lock; an outbox with a background worker.
 *Why:* a status check alone fails on a lost response — the core booked, we didn't record it, and the retry books
-again. Each layer here covers a different failure: the **key** turns a retry into a replay; the **core and
-payment simulators are idempotent by key**, so a retry after a timeout gets the same loan; the **row lock** with a
+again. Each layer here covers a different failure: the **client key** turns a repeated API request into a replay,
+and a key already used on another case gets `409 IDEMPOTENCY_KEY_REUSED`; the **provider key is server-side and
+fixed per case** (booking request id for the core, loan account id for payments), so any retry — by any user,
+with any client key — reaches the same core loan or payment after a timeout; the **row lock** with a
 status re-check serialises concurrent requests; **unique constraints** are the last line if code is wrong.
-Concurrent losers get the winner's result (same key) or `409 ALREADY_BOOKED`. *Trade-off:* clients must keep
-their key until success (the UI stores one per case and action in `sessionStorage`). *Limitation:* holds within
-one database; a client that invents a new key on every retry while the core is unreachable relies on the core's
-one-loan-per-application rule. *Reconsider* for high volume or multiple services: an outbox and a booking
+Concurrent losers get the winner's result (same key) or `409 ALREADY_BOOKED`. *Trade-off:* clients should keep
+their key until success (the UI stores one per case and action in `sessionStorage`) to get a replay instead of a
+409. *Limitation:* holds within one database and assumes the real core honours idempotency keys. *Reconsider* for high volume or multiple services: an outbox and a booking
 worker that owns retries.
 
 **D3. Deterministic rules → points scorecard → bands, versioned, instead of an ML model.**
@@ -231,6 +232,7 @@ in shadow mode first (PRD AIS-006).
   return messier data.
 - Single tenant, no rate limiting, no field-level encryption of personal data.
 - Large overrides do not require a second approver (PRD §8).
+- Loan officers share one queue and can act on each other's cases; there is no case assignment (PRD WF-002).
 
 **Next most valuable steps**
 1. Real SSO/MFA via the WhiteBank backoffice module; restrict the simulation controls to non-production.
@@ -243,6 +245,6 @@ in shadow mode first (PRD AIS-006).
 
 ## Appendix: how to verify
 
-- `pnpm test`: 94 API tests (unit + integration against a real embedded PostgreSQL) and 17 web tests.
+- `pnpm test`: 101 API tests (unit + integration against a real embedded PostgreSQL) and 17 web tests.
 - Rule-to-test map: section 5. Demo script: `README.md`.
 - `GET /applications/:id/reconciliation` cross-checks status, decision, approval, loan account, schedule and payout.

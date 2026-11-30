@@ -134,7 +134,7 @@ describe('Applications API (integration)', () => {
       await http().get(`/applications/${id}`).set('Authorization', `Bearer ${ops}`).expect(200);
     });
 
-    it('lets another loan officer see a colleague\'s draft', async () => {
+    it('loan officers share one team queue: a colleague can see a draft', async () => {
       const { id } = (await draft('Maria Santos', 150_000, 24)).body;
       await http().get(`/applications/${id}`).set('Authorization', `Bearer ${officer2}`).expect(200);
     });

@@ -29,7 +29,10 @@ export function canTransition(from: ApplicationStatus, to: ApplicationStatus, ac
   return rule.by.includes(actor === 'SYSTEM' ? 'SYSTEM' : actor.role);
 }
 
-/** Which statuses each role may see. Loan officers also see cases they created. */
+/**
+ * Which statuses each role may see. Loan officers work as one team queue (as in the prototype), so they see
+ * every status; approvers and operations see only the stages they act on. Out-of-role cases return 404.
+ */
 export const VISIBLE_STATUSES: Record<Role, ApplicationStatus[]> = {
   LOAN_OFFICER: ['DRAFT', 'SUBMITTED', 'REFERRED', 'RECOMMENDED', 'AUTO_APPROVED', 'AUTO_DECLINED', 'APPROVED', 'DECLINED', 'ESCALATED', 'WITHDRAWN', 'BOOKING_PENDING', 'BOOKED', 'DISBURSED'],
   APPROVER: ['RECOMMENDED', 'ESCALATED', 'APPROVED', 'DECLINED'],

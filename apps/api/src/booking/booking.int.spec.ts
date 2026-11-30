@@ -135,6 +135,25 @@ describe('Booking and disbursement API (integration)', () => {
       expect(await accounts(id)).toBe(1);
       expect(await h.ds.getRepository(SimCoreLoan).count({ where: { applicationId: id } })).toBe(1);
     });
+    it('regression: a booking key reused on another case is refused with 409, not a 500 or the other case\'s loan', async () => {
+      const a = await prepared();
+      const b = await prepared();
+      const key = randomUUID();
+      const first = await confirm(a, key).expect(201);
+      const r = await confirm(b, key).expect(409);
+      expect(r.body.error).toBe('IDEMPOTENCY_KEY_REUSED');
+      expect(JSON.stringify(r.body)).not.toContain(first.body.loanAccount.accountNumber);
+      expect(await accounts(b)).toBe(0);
+      await confirm(b, randomUUID()).expect(201);
+    });
+    it('regression: a payout key reused on another case is refused with 409', async () => {
+      const a = await prepared(); const b = await prepared();
+      await confirm(a, randomUUID()).expect(201); await confirm(b, randomUUID()).expect(201);
+      const key = randomUUID();
+      await disburse(a, key).expect(201);
+      expect((await disburse(b, key).expect(409)).body.error).toBe('IDEMPOTENCY_KEY_REUSED');
+      expect((await disburse(b, randomUUID()).expect(201)).body.application.status).toBe('DISBURSED');
+    });
     it('requires an Idempotency-Key', async () => {
       const id = await prepared();
       await http().post(`/applications/${id}/booking/confirm`).set(as(ops2)).expect(400);
@@ -187,6 +206,18 @@ describe('Booking and disbursement API (integration)', () => {
       expect(await h.ds.getRepository(SimCoreLoan).count({ where: { applicationId: id } })).toBe(1);
       const acc = await h.ds.getRepository(LoanAccount).findOneByOrFail({ applicationId: id });
       expect(await h.ds.getRepository(ScheduleLine).count({ where: { loanAccount: { id: acc.id } } })).toBe(24);
+    });
+
+    it('regression: after a core timeout, a retry by another user with a NEW key books the same core loan', async () => {
+      const id = await prepared();
+      h.sim.set('core', 'timeout');
+      await confirm(id, randomUUID()).expect(503);
+      const inCore = await h.ds.getRepository(SimCoreLoan).findOneByOrFail({ applicationId: id });
+      h.sim.set('core', 'ok');
+      const ok = await confirm(id, randomUUID()).expect(201);
+      expect(ok.body.loanAccount.accountNumber).toBe(inCore.accountNumber);
+      expect(await h.ds.getRepository(SimCoreLoan).count({ where: { applicationId: id } })).toBe(1);
+      expect(await accounts(id)).toBe(1);
     });
 
     it('payment timeout: the retry with the same key pays out exactly once', async () => {

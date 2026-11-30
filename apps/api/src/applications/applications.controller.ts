@@ -25,6 +25,9 @@ export class ApplicationsController {
   @Roles('LOAN_OFFICER', 'BRANCH_OFFICER') @Post(':id/submit')
   submit(@Param('id', ParseUUIDPipe) id: string, @Req() r: Req) { return this.svc.submit(id, r.user); }
 
+  @Roles('LOAN_OFFICER', 'BRANCH_OFFICER') @Post(':id/consent')
+  recordConsent(@Param('id', ParseUUIDPipe) id: string, @Req() r: Req) { return this.svc.recordConsent(id, r.user); }
+
   @Roles('LOAN_OFFICER', 'BRANCH_OFFICER') @Post(':id/withdraw')
   withdraw(@Param('id', ParseUUIDPipe) id: string, @Body() dto: WithdrawDto, @Req() r: Req) { return this.svc.withdraw(id, dto.reason, r.user); }
 

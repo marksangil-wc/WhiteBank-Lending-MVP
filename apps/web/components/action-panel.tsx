@@ -27,11 +27,17 @@ export function ActionPanel({ detail, user, onChange }: { detail: CaseDetail; us
   if ((user.role === 'LOAN_OFFICER' || user.role === 'BRANCH_OFFICER') && a.status === 'DRAFT') {
     const scanned = detail.documents.length > 0;
     const needsIncome = scanned && !a.verifiedIncomeCentavos;
+    const needsConsent = !a.consentGivenAt;
     content = <div className="grid gap-3">
+      {needsConsent && <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm">
+        <p className="mb-2">This draft came from email or file intake, so the borrower has not consented to the credit, sanctions and data-processing checks yet.</p>
+        <Button onClick={() => setPending({ title: 'Record borrower consent?', body: 'Confirm the borrower agreed to the credit bureau, sanctions screening and data-processing checks. This is recorded in the case history.', label: 'Record consent', run: () => post('consent') })}>Record borrower consent</Button>
+      </div>}
       {/* keyed on the scan so the income field starts from the OCR figure once a payslip exists */}
       <PayslipStep key={detail.documents.at(-1)?.id ?? 'no-scan'} detail={detail} onScan={() => post('documents/payslip').then(() => { setError(null); onChange(); }).catch((e) => setError({ msg: (e as Error).message }))}
         onConfirm={(c) => setPending({ title: `Confirm verified income ${peso(c)}/month?`, body: 'The decision uses this figure for debt-to-income and refers the case if it differs from declared income by more than the policy allows.', label: 'Confirm', run: () => post('verified-income', { monthlyIncomeCentavos: c }) })} />
-      <div><Button variant="primary" disabled={needsIncome} onClick={() => setPending({ title: 'Submit for decision?', body: 'The bureau and sanctions checks run and the decision engine decides. The application cannot be edited afterwards.', label: 'Submit', run: () => post('submit') })}>Submit for decision</Button>
+      <div><Button variant="primary" disabled={needsIncome || needsConsent} onClick={() => setPending({ title: 'Submit for decision?', body: 'The bureau and sanctions checks run and the decision engine decides. The application cannot be edited afterwards.', label: 'Submit', run: () => post('submit') })}>Submit for decision</Button>
+      {needsConsent && <p className="mt-1 text-xs">Record the borrower’s consent first.</p>}
       {needsIncome && <p className="mt-1 text-xs">Confirm the verified income first.</p>}</div>
     </div>;
   } else if (user.role === 'LOAN_OFFICER' && a.status === 'INFO_REQUESTED') {

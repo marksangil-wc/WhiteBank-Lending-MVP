@@ -71,7 +71,7 @@ export default function CasePage() {
             <span><b className="text-ink-800">{a.tenorMonths}</b> months</span>
             <span>{a.product.name} · {(a.product.annualRateBps / 100).toFixed(2)}% p.a.</span>
             <span>Purpose: {a.purpose}</span>
-            <span>{a.channel === 'BRANCH' ? 'Branch-assisted' : 'Staff-captured'} · {a.rulesetVersion}</span>
+            <span>{{ BRANCH: 'Branch-assisted', STAFF: 'Staff-captured', INTAKE: 'Email or file intake' }[a.channel]} · {a.rulesetVersion}</span>
           </div>
         </div>
         <div className="flex flex-col items-end gap-1"><StatusPill status={a.status} /><SlaChip sla={slaState(a.referredAt, a.status)} /></div>

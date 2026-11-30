@@ -6,7 +6,7 @@ import { Public, Roles } from '../auth/roles.decorator';
 import { ProviderName, SimulationControl } from '../simulators/simulation-control.service';
 
 class SetModeDto {
-  @IsIn(['bureau', 'kycAml', 'esign', 'core', 'disbursement']) provider!: ProviderName;
+  @IsIn(['bureau', 'kycAml', 'statements', 'esign', 'core', 'disbursement']) provider!: ProviderName;
   @IsIn(['ok', 'outage', 'timeout']) mode!: SimulationMode;
 }
 

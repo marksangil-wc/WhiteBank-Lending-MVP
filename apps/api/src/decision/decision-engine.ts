@@ -2,7 +2,7 @@ import Decimal from 'decimal.js';
 import { monthlyInstalment } from '../money/amortization';
 
 export const RULESET_VERSION = 'ruleset-v1';
-export const SCORECARD_VERSION = 'scorecard-v1';
+export const SCORECARD_VERSION = 'scorecard-v2'; // v2: grade bands aligned with the PRD (612 = C)
 
 /** Everything the engine reads. Stored verbatim on the DecisionRecord so the outcome can be reproduced. */
 export interface DecisionInputs {
@@ -60,9 +60,9 @@ export function ageOn(dob: string, asOf: string): number {
 
 export function gradeFor(score: number): string {
   if (score >= 740) return 'A';
-  if (score >= 700) return 'B';
-  if (score >= 650) return 'C';
-  if (score >= 600) return 'D';
+  if (score >= 680) return 'B';
+  if (score >= 600) return 'C';
+  if (score >= 550) return 'D';
   return 'E';
 }
 

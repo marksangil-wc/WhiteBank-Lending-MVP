@@ -22,6 +22,8 @@ export class ReviewService {
       const app = await this.lock(m, id);
       if (!['REFERRED', 'AUTO_DECLINED'].includes(app.status)) throw new ConflictException(`Case is ${app.status}; only referred or auto-declined cases can be recommended`);
       const decision = await this.latestDecision(m, id);
+      // PRD F6: a hard policy decline (sanctions, age) is read-only for lending staff; Compliance owns it.
+      assertNoHardDecline(decision);
       const { isOverride } = checkRecommendationOverride(decision, dto.action, dto.overrideReasonCode, dto.note);
       if (dto.action === 'COUNTER_OFFER') validateAgainstProduct(app.product, BigInt(dto.counterAmountCentavos!), dto.counterTenorMonths!);
 

@@ -5,12 +5,12 @@ import type { Status } from '@/lib/types';
 const STATUS_STYLE: Record<Status, string> = {
   DRAFT: 'bg-slate-100 text-slate-700', SUBMITTED: 'bg-slate-100 text-slate-700',
   AUTO_APPROVED: 'bg-emerald-50 text-emerald-800', APPROVED: 'bg-emerald-50 text-emerald-800',
-  REFERRED: 'bg-amber-50 text-amber-800', RECOMMENDED: 'bg-blue-50 text-blue-800', ESCALATED: 'bg-amber-50 text-amber-800',
+  REFERRED: 'bg-amber-50 text-amber-800', INFO_REQUESTED: 'bg-amber-50 text-amber-800', RECOMMENDED: 'bg-blue-50 text-blue-800', ESCALATED: 'bg-amber-50 text-amber-800',
   AUTO_DECLINED: 'bg-red-50 text-red-800', DECLINED: 'bg-red-50 text-red-800', WITHDRAWN: 'bg-slate-100 text-slate-500',
   OFFER_ACCEPTED: 'bg-emerald-50 text-emerald-800', BOOKING_PENDING: 'bg-blue-50 text-blue-800', BOOKED: 'bg-indigo-50 text-indigo-800', DISBURSED: 'bg-emerald-100 text-emerald-900',
 };
 export const STATUS_LABEL: Record<Status, string> = {
-  DRAFT: 'Draft', SUBMITTED: 'Deciding', AUTO_APPROVED: 'Auto-approved', APPROVED: 'Approved', REFERRED: 'Referred',
+  DRAFT: 'Draft', SUBMITTED: 'Deciding', AUTO_APPROVED: 'Auto-approved', APPROVED: 'Approved', REFERRED: 'Referred', INFO_REQUESTED: 'Waiting for documents',
   RECOMMENDED: 'Awaiting approver', ESCALATED: 'Escalated', AUTO_DECLINED: 'Auto-declined', DECLINED: 'Declined',
   WITHDRAWN: 'Withdrawn', OFFER_ACCEPTED: 'Offer signed', BOOKING_PENDING: 'Booking pending', BOOKED: 'Booked', DISBURSED: 'Disbursed',
 };
@@ -62,6 +62,12 @@ export function ConfirmDialog({ open, title, body, confirmLabel, onConfirm, onCa
       </div>
     </dialog>
   );
+}
+
+export function SlaChip({ sla }: { sla: { breached: boolean; warn: boolean; label: string } | null }) {
+  if (!sla) return null;
+  const c = sla.breached ? 'bg-red-50 text-red-700' : sla.warn ? 'bg-amber-50 text-amber-800' : 'bg-slate-100 text-slate-700';
+  return <span className={`rounded-full px-2 py-0.5 font-mono text-xs font-bold ${c}`} title="Review SLA: 24 hours from referral">{sla.label}</span>;
 }
 
 export const inputCls = 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-200';

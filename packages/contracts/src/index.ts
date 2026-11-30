@@ -69,15 +69,29 @@ export interface ESignaturePort {
   requestSignature(req: ESignatureRequest): Promise<ESignatureResult>;
 }
 
+export interface StatementAnalysis {
+  months: number;
+  averageMonthlyCreditsCentavos: string;
+  verifiedMonthlyIncomeCentavos: string;
+  /** Verified income within 10% of what the applicant declared. */
+  matchesDeclared: boolean;
+  source: 'SIMULATED_STATEMENTS';
+}
+export interface StatementAnalysisPort {
+  /** Analyses bank statements the borrower uploaded (PRD DOC-007). */
+  analyse(applicantId: string, months: number): Promise<StatementAnalysis>;
+}
+
 export const BUREAU_PORT = Symbol('BUREAU_PORT');
+export const STATEMENTS_PORT = Symbol('STATEMENTS_PORT');
 export const ESIGN_PORT = Symbol('ESIGN_PORT');
 export const KYC_AML_PORT = Symbol('KYC_AML_PORT');
 export const CORE_BANKING_PORT = Symbol('CORE_BANKING_PORT');
 export const DISBURSEMENT_PORT = Symbol('DISBURSEMENT_PORT');
 
-export type Role = 'LOAN_OFFICER' | 'APPROVER' | 'LOAN_OPERATIONS';
+export type Role = 'LOAN_OFFICER' | 'APPROVER' | 'LOAN_OPERATIONS' | 'COMPLIANCE';
 
 export type ApplicationStatus =
-  | 'DRAFT' | 'SUBMITTED' | 'AUTO_APPROVED' | 'AUTO_DECLINED' | 'REFERRED'
+  | 'DRAFT' | 'SUBMITTED' | 'AUTO_APPROVED' | 'AUTO_DECLINED' | 'REFERRED' | 'INFO_REQUESTED'
   | 'RECOMMENDED' | 'ESCALATED' | 'APPROVED' | 'DECLINED' | 'OFFER_ACCEPTED'
   | 'BOOKING_PENDING' | 'BOOKED' | 'DISBURSED' | 'WITHDRAWN';

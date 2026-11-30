@@ -2,16 +2,17 @@
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { Shell } from '@/components/shell';
-import { Alert, StatusPill } from '@/components/ui';
+import { Alert, SlaChip, StatusPill } from '@/components/ui';
 import { api } from '@/lib/api';
 import { peso } from '@/lib/money';
 import { getUser, type Role } from '@/lib/session';
-import type { Application, Status } from '@/lib/types';
+import { slaState, type Application, type Status } from '@/lib/types';
 
 const MY_ACTION: Record<Role, Status[]> = {
-  LOAN_OFFICER: ['DRAFT', 'REFERRED', 'AUTO_APPROVED', 'APPROVED'],
+  LOAN_OFFICER: ['DRAFT', 'REFERRED', 'INFO_REQUESTED', 'AUTO_APPROVED', 'APPROVED'],
   APPROVER: ['RECOMMENDED', 'ESCALATED'],
   LOAN_OPERATIONS: ['OFFER_ACCEPTED', 'BOOKING_PENDING', 'BOOKED'],
+  COMPLIANCE: ['AUTO_DECLINED'],
 };
 
 export default function Queue() {
@@ -46,7 +47,7 @@ export default function Queue() {
         <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
           <table className="w-full text-sm">
             <thead className="bg-slate-50 text-left text-xs uppercase tracking-wider text-slate-500">
-              <tr><th className="px-3 py-2">Reference</th><th className="px-3 py-2">Applicant</th><th className="px-3 py-2 text-right">Amount</th><th className="px-3 py-2">Tenor</th><th className="px-3 py-2">Status</th><th className="px-3 py-2">Updated</th></tr>
+              <tr><th className="px-3 py-2">Reference</th><th className="px-3 py-2">Applicant</th><th className="px-3 py-2 text-right">Amount</th><th className="px-3 py-2">Tenor</th><th className="px-3 py-2">Status</th><th className="px-3 py-2">Review SLA</th><th className="px-3 py-2">Updated</th></tr>
             </thead>
             <tbody>
               {rows.map((a) => (
@@ -56,6 +57,7 @@ export default function Queue() {
                   <td className="px-3 py-2 text-right tabular-nums">{peso(a.amountCentavos)}</td>
                   <td className="px-3 py-2">{a.tenorMonths} mo</td>
                   <td className="px-3 py-2"><StatusPill status={a.status} /></td>
+                  <td className="px-3 py-2"><SlaChip sla={slaState(a.referredAt, a.status)} /></td>
                   <td className="px-3 py-2 text-xs">{new Date(a.updatedAt).toLocaleString()}</td>
                 </tr>
               ))}

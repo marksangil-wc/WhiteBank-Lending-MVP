@@ -18,7 +18,8 @@ main question is whether the platform can be trusted with real lending decisions
 | Loan officer | Capture an application without losing it; review referred cases; recommend with a reason |
 | Approver | Decide within their authority, escalate above it |
 | Loan operations | Book and pay out exactly once, with a second person checking |
-| Credit risk / compliance (readers) | Every decision explainable and reproducible; full history of who did what |
+| Compliance (read-only role) | Sees every case; reviews AML escalations raised automatically on sanctions hits |
+| Credit risk (reader) | Every decision explainable and reproducible; full history of who did what |
 
 **Scope (in).** Seeded personal loan product (₱20k–₱500k, 6–36 months, 24% p.a.); application capture and
 validation; policy rules → scorecard → bands with reason codes and a stored decision record; referral review,
@@ -37,6 +38,9 @@ documents and OCR (DOC, INT-008), collateral and secured loans (COL), collection
 notifications (NTF), product configurator UI and versioned maker-checker config (PC, P1), multi-tenancy,
 real SSO/MFA, AI/ML scoring beyond a points scorecard (AIS), champion/challenger, staged disbursement,
 withdrawal and expiry (WF-012, the statuses exist but no endpoint), a separate KYC check (only sanctions screening).
+From the PRD flows: F1, F2 and F6 are implemented; F3 (branch-assisted, OCR income mismatch), F4 (email/file
+intake), F5 (secured home loan through committee), F7 (collections and restructuring) and F8 (rule/model change
+with maker-checker, shadow mode, kill switch) are deferred.
 
 **Assumptions** (where the brief is silent):
 
@@ -50,6 +54,7 @@ withdrawal and expiry (WF-012, the statuses exist but no endpoint), a separate K
 | A6 | **Booked terms**: auto-approved → requested amount and tenor; referred → latest approval's terms; the rate is the one the decision used (from the decision record), not today's product rate. No fees; disbursed amount = principal. First due date one month after prepare; due day capped at 28. |
 | A7 | **Demo sign-in** (pick a seeded user, no password) is acceptable for a challenge MVP; the PRD reuses WhiteBank backoffice SSO in production. |
 | A8 | **Borrower actions by staff**: with no borrower app in scope, the officer records consent at capture and sends the offer; the simulated e-signature provider signs on the borrower's behalf. The signature is bound to a SHA-256 of the exact disclosure. |
+| A9 | **Review SLA** is 24 hours from referral (the PRD's "1 business day" without a holiday calendar); it keeps running while documents are awaited. Breaches are shown, not enforced. |
 
 ---
 
@@ -60,7 +65,8 @@ Joel Reyes, freelancer, ₱45,000/month income, thin bureau file (1 tradeline), 
 | Step | Actor | What happens | Acceptance criteria (each is an automated test) |
 |---|---|---|---|
 | 1 | Loan officer (Lea) | Creates and submits the application | Out-of-limit amount/tenor or a missing field → 400 with a readable message; saved case survives refresh |
-| 2 | System | Sanctions screen + bureau pull (simulated), rules, scorecard | Outcome REFERRED; score 625 (grade D); reasons `THIN_FILE`, `SCORE_IN_REFER_BAND`; decision record stores inputs + `ruleset-v1`/`scorecard-v1`; reproduce returns the same outcome |
+| 2 | System | Sanctions screen + bureau pull (simulated), rules, scorecard | Outcome REFERRED; score 612 (grade C), as in the PRD; review SLA clock starts (24 h); reasons `THIN_FILE`, `SCORE_IN_REFER_BAND`; decision record stores inputs + `ruleset-v1`/`scorecard-v1`; reproduce returns the same outcome |
+| 2b | Loan officer | Requests 3 months of bank statements; records the upload; simulated analysis verifies income | Case waits in INFO_REQUESTED and cannot be recommended; analysis shows verified ₱46,000 vs declared ₱45,000 (match); analysis outage keeps the request open |
 | 3 | Loan officer | Recommends a counter-offer of ₱120,000 / 36 months with a note | Counter-offer outside product limits → 400; an approver cannot recommend (403) |
 | 4 | Approver (Ana, ₱150k) | Approves the counter-offer | Officer cannot approve (403); the preparer cannot decide their own recommendation; at ₱200k Ana gets `403 AUTHORITY_EXCEEDED` and can only escalate to Sam |
 | 4b | Loan officer | Sends the offer for e-signature | Disclosure shows ₱4,707.94/month, effective rate, totals; booking impossible until signed; e-sign outage leaves the case unchanged and a retry signs once |
@@ -131,6 +137,8 @@ stateDiagram-v2
   SUBMITTED --> AUTO_APPROVED: system (band ≥ 700, no triggers)
   SUBMITTED --> REFERRED: system (600–699, thin file, above auto limit, provider outage)
   SUBMITTED --> AUTO_DECLINED: system (knockout or < 600)
+  REFERRED --> INFO_REQUESTED: officer requests documents
+  INFO_REQUESTED --> REFERRED: documents received and analysed
   REFERRED --> RECOMMENDED: officer
   AUTO_DECLINED --> RECOMMENDED: officer override (reason required, not for sanctions/age)
   RECOMMENDED --> APPROVED: approver within authority
@@ -157,6 +165,8 @@ state) and writes an `ActivityEvent` with actor, from, to, time and payload in t
 | `decision_records` | submit | immutable; inputs (incl. bureau/AML snapshot and as-of date), versions, rule results, score, outcome, reason codes |
 | `recommendations` / `approvals` | review | preparer and decider, override code, approved terms |
 | `applications.consent*` | create | consent version and time; creation is refused without it |
+| `information_requests` | info requested / received | item, months, simulated statement analysis |
+| `compliance_escalations` | sanctions decline | watchlist hit, status, Compliance review note and reviewer |
 | `offers` | offer accepted | signed terms, disclosure (instalment, effective rate, totals), document hash, envelope id |
 | `booking_requests` | prepare | approved terms, first due date, payout account, preparer (one per case) |
 | `loan_accounts` + `schedule_lines` | confirm | unique on `applicationId` and `bookingIdempotencyKey`; schedule copied from the core |
@@ -180,6 +190,7 @@ state) and writes an `ActivityEvent` with actor, from, to, time and payload in t
 | Input | `ValidationPipe` (whitelist, forbid unknown fields); centavos as digit strings; product limits re-checked server-side | 400 tests |
 | Concurrency | `SELECT … FOR UPDATE` on the case row + status re-check + unique constraints | concurrent submit, approve, confirm tests |
 | Escalated cases | only an approver whose limit covers the amount may decide (approve **or** decline) | `review.int.spec.ts` |
+| Compliance | read-only role: sees all cases, no route lets it act on one; only it can list/review escalations; sanctions and age declines are read-only for lending staff | `compliance.int.spec.ts` |
 | Applicant data | `GET /applicants` loan officers only, picker fields only | `security.int.spec.ts` |
 | Abuse and exposure | helmet headers; rate limit (sign-in 20/min); Swagger off in production; DB bound to localhost; `pnpm audit` clean | `security.int.spec.ts` |
 | Demo-only features | passwordless sign-in and `PUT /simulation` (ops only) exist only while `DEMO_MODE` is not `false` | `security.int.spec.ts` |
@@ -260,7 +271,7 @@ in shadow mode first (PRD AIS-006).
 
 ## Appendix: how to verify
 
-- `pnpm test`: 133 API tests (unit + integration against a real embedded PostgreSQL) and 18 web tests.
+- `pnpm test`: 142 API tests (unit + integration against a real embedded PostgreSQL) and 18 web tests.
 - F1 as in the PRD: Maria, ₱150,000 / 24 months → score 742 (A), auto-approved → offer ₱7,930.66/month signed →
   checklist passes → booked by two operations users → ₱150,000 disbursed; reconciliation all passing.
 - Rule-to-test map: section 5. Demo script: `README.md`.

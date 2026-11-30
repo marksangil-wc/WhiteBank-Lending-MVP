@@ -14,6 +14,7 @@ export async function seed(ds: DataSource) {
       { email: 'senior.approver@whitebank.test', name: 'Sam Senior Approver', role: 'APPROVER', authorityLimitCentavos: PHP(500_000) },
       { email: 'ops@whitebank.test', name: 'Oscar Ops', role: 'LOAN_OPERATIONS', authorityLimitCentavos: null },
       { email: 'ops2@whitebank.test', name: 'Olive Ops Checker', role: 'LOAN_OPERATIONS', authorityLimitCentavos: null },
+      { email: 'compliance@whitebank.test', name: 'Diane Yu', role: 'COMPLIANCE', authorityLimitCentavos: null },
     ], ['email']);
 
     await m.upsert(LoanProduct, [{

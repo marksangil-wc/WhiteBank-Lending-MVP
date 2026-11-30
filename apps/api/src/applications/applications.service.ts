@@ -5,7 +5,7 @@ import { DataSource, In } from 'typeorm';
 import {
   BUREAU_PORT, BureauPort, KYC_AML_PORT, KycAmlPort, ProviderUnavailableError,
 } from '@whitebank/contracts';
-import { ActivityEvent, Applicant, Application, Approval, DecisionRecord, LoanProduct, Recommendation, User } from '../entities';
+import { ActivityEvent, Applicant, Application, Approval, ComplianceEscalation, DecisionRecord, InformationRequest, LoanProduct, Recommendation, User } from '../entities';
 import { decide, DecisionInputs, RULESET_VERSION, SCORECARD_VERSION } from '../decision/decision-engine';
 import { AuthUser } from '../auth/auth.guard';
 import { VISIBLE_STATUSES } from '../workflow/state-machine';
@@ -78,9 +78,17 @@ export class ApplicationsService {
       const record = await m.save(DecisionRecord, m.create(DecisionRecord, {
         application: { id } as Application, inputs: inputs as unknown as Record<string, unknown>, ...result,
       }));
+      if (result.outcome === 'REFER') app.referredAt = new Date();
       await this.workflow.transition(m, app, OUTCOME_STATUS[result.outcome], 'SYSTEM', 'AUTOMATED_DECISION', {
         decisionId: record.id, outcome: result.outcome, score: result.score, reasonCodes: result.reasonCodes.map((r) => r.code),
       });
+      if (result.reasonCodes.some((r) => r.code === 'SANCTIONS_MATCH')) {
+        // PRD F6: a sanctions hit is escalated to Compliance automatically, in the same transaction as the decline.
+        await m.save(ComplianceEscalation, m.create(ComplianceEscalation, {
+          applicationId: id, reasonCodes: result.reasonCodes, watchlist: 'unavailable' in aml ? [] : aml.watchlist, status: 'OPEN',
+        }));
+        await this.workflow.log(m, id, 'SYSTEM', 'COMPLIANCE_ESCALATED', app.status, app.status, { reason: 'SANCTIONS_MATCH' });
+      }
       return { application: app, decision: record };
     });
   }
@@ -99,13 +107,15 @@ export class ApplicationsService {
 
   async detail(id: string, user: AuthUser) {
     const app = await this.getVisible(id, user);
-    const [decisions, recommendations, approvals, activity] = await Promise.all([
+    const [decisions, recommendations, approvals, activity, informationRequests, escalation] = await Promise.all([
       this.ds.getRepository(DecisionRecord).find({ where: { application: { id } }, order: { createdAt: 'DESC' } }),
       this.ds.getRepository(Recommendation).find({ where: { application: { id } }, relations: { preparedBy: true }, order: { createdAt: 'DESC' } }),
       this.ds.getRepository(Approval).find({ where: { application: { id } }, relations: { decidedBy: true }, order: { createdAt: 'DESC' } }),
       this.ds.getRepository(ActivityEvent).find({ where: { applicationId: id }, order: { createdAt: 'ASC' } }),
+      this.ds.getRepository(InformationRequest).find({ where: { applicationId: id }, order: { requestedAt: 'ASC' } }),
+      this.ds.getRepository(ComplianceEscalation).findOne({ where: { applicationId: id } }),
     ]);
-    return { application: app, decisions, recommendations, approvals, activity };
+    return { application: app, decisions, recommendations, approvals, activity, informationRequests, escalation };
   }
 
   /** Re-runs the engine on the stored inputs and reports whether the stored outcome is reproduced. */

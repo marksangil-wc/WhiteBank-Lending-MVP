@@ -29,9 +29,11 @@ describe('decide — outcomes', () => {
     const r = decide(base({
       dateOfBirth: '1997-09-03', monthlyIncomeCentavos: PHP(45_000), employmentMonths: 14,
       amountCentavos: PHP(200_000), tenorMonths: 36,
-      bureau: { bureauScore: 655, tradelines: 1, existingDefault: false, monthlyDebtCentavos: PHP(3_000) },
+      bureau: { bureauScore: 642, tradelines: 1, existingDefault: false, monthlyDebtCentavos: PHP(3_000) },
     }));
     expect(r.outcome).toBe('REFER');
+    expect(r.score).toBe(612); // PRD F2: 612 (C)
+    expect(r.grade).toBe('C');
     expect(r.reasonCodes.map((c) => c.code)).toEqual(['THIN_FILE', 'SCORE_IN_REFER_BAND']);
     r.reasonCodes.forEach((c) => expect(c.text.length).toBeGreaterThan(10));
   });
@@ -104,6 +106,6 @@ describe('helpers', () => {
     expect(ageOn('1990-11-30', '2026-11-30')).toBe(36);
   });
   it('maps scores to grades', () => {
-    expect([780, 720, 660, 610, 500].map(gradeFor)).toEqual(['A', 'B', 'C', 'D', 'E']);
+    expect([780, 700, 612, 560, 500].map(gradeFor)).toEqual(['A', 'B', 'C', 'D', 'E']);
   });
 });

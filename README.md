@@ -26,14 +26,15 @@ Open http://localhost:3000, pick a seeded user (demo sign-in, no passwords).
 1. **F1** – Lea Officer: new application, Maria Santos, ₱150,000 / 24 months, tick borrower consent → auto-approved,
    score 742 (A). Lea: *Send for e-signature* (disclosure: ₱7,930.66/month, 26.82% effective). Oscar Ops: checklist
    passes → Prepare booking. Olive Ops Checker: Confirm and book loan → Disburse funds.
-2. **F2** – Lea Officer: Joel Reyes, ₱200,000 / 36 months → referred (thin file). Recommend a counter-offer
+2. **F2** – Lea Officer: Joel Reyes, ₱200,000 / 36 months → referred at 612 (C), SLA clock running. *Request bank
+   statements*, then *Record statements received* (simulated analysis confirms income). Recommend a counter-offer
    of ₱120,000 / 36. Ana Approver (₱150k limit): Approve. Lea sends the offer. Then book as in F1.
 3. **Authority limit** – recommend Joel at ₱200,000: Ana is blocked and escalates; Sam Senior Approver approves.
 4. **Failure** – as an operations user, *Simulated services* → core banking `timeout`. Olive confirms → warning, nothing duplicated.
    Set core back to `ok`, press Confirm again → booked with the same core loan. Case history shows both.
 5. **Bureau outage** – an operations user sets bureau `outage`; Lea submits Maria → referred with `BUREAU_UNAVAILABLE`, not declined.
-6. **Auto-decline** – submit Ramon Cruz, ₱50,000 / 12 months → auto-declined `SANCTIONS_MATCH`; no override or
-   approval can reverse it (422).
+6. **F6 auto-decline** – submit Ramon Cruz, ₱50,000 / 12 months → auto-declined `SANCTIONS_MATCH`, read-only for
+   lending staff (422), and escalated. Diane Yu (Compliance): *AML escalations* → record a review note.
 
 ## Tests
 ```bash
@@ -48,6 +49,8 @@ Integration tests boot the real Nest app over HTTP against a throwaway PostgreSQ
 |---|---|---|
 | Create / submit | `POST /applications`, `POST /applications/:id/submit` | Loan officer |
 | Recommend | `POST /applications/:id/recommend` | Loan officer |
+| Information request | `POST /applications/:id/information/request`, `/information/receive` | Loan officer |
+| AML escalations | `GET /compliance/escalations`, `POST /compliance/escalations/:id/review` | Compliance |
 | Offer and e-signature | `GET /applications/:id/offer`, `POST /applications/:id/offer/accept` | Loan officer (send) |
 | Approve / decline / escalate | `POST /applications/:id/decide`, `/escalate` | Approver |
 | Pre-booking checklist | `GET /applications/:id/booking/checklist` | Any role that can see the case |

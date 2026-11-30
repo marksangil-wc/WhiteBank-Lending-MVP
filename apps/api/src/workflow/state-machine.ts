@@ -9,6 +9,8 @@ export const TRANSITIONS: Record<string, { to: ApplicationStatus[]; by: Array<Ro
   'SUBMITTED>AUTO_APPROVED': { to: ['AUTO_APPROVED'], by: ['SYSTEM'] },
   'SUBMITTED>AUTO_DECLINED': { to: ['AUTO_DECLINED'], by: ['SYSTEM'] },
   'SUBMITTED>REFERRED': { to: ['REFERRED'], by: ['SYSTEM'] },
+  'REFERRED>INFO_REQUESTED': { to: ['INFO_REQUESTED'], by: ['LOAN_OFFICER'] },
+  'INFO_REQUESTED>REFERRED': { to: ['REFERRED'], by: ['LOAN_OFFICER'] },
   'REFERRED>RECOMMENDED': { to: ['RECOMMENDED'], by: ['LOAN_OFFICER'] },
   'AUTO_DECLINED>RECOMMENDED': { to: ['RECOMMENDED'], by: ['LOAN_OFFICER'] }, // override, needs a reason
   'REFERRED>WITHDRAWN': { to: ['WITHDRAWN'], by: ['LOAN_OFFICER'] },
@@ -35,7 +37,9 @@ export function canTransition(from: ApplicationStatus, to: ApplicationStatus, ac
  * every status; approvers and operations see only the stages they act on. Out-of-role cases return 404.
  */
 export const VISIBLE_STATUSES: Record<Role, ApplicationStatus[]> = {
-  LOAN_OFFICER: ['DRAFT', 'SUBMITTED', 'REFERRED', 'RECOMMENDED', 'AUTO_APPROVED', 'AUTO_DECLINED', 'APPROVED', 'DECLINED', 'ESCALATED', 'WITHDRAWN', 'OFFER_ACCEPTED', 'BOOKING_PENDING', 'BOOKED', 'DISBURSED'],
+  LOAN_OFFICER: ['DRAFT', 'SUBMITTED', 'REFERRED', 'INFO_REQUESTED', 'RECOMMENDED', 'AUTO_APPROVED', 'AUTO_DECLINED', 'APPROVED', 'DECLINED', 'ESCALATED', 'WITHDRAWN', 'OFFER_ACCEPTED', 'BOOKING_PENDING', 'BOOKED', 'DISBURSED'],
   APPROVER: ['RECOMMENDED', 'ESCALATED', 'APPROVED', 'DECLINED'],
   LOAN_OPERATIONS: ['OFFER_ACCEPTED', 'BOOKING_PENDING', 'BOOKED', 'DISBURSED'],
+  // Compliance / audit: read-only across every case (PRD §5). No route lets this role act on a case.
+  COMPLIANCE: ['DRAFT', 'SUBMITTED', 'REFERRED', 'INFO_REQUESTED', 'RECOMMENDED', 'AUTO_APPROVED', 'AUTO_DECLINED', 'APPROVED', 'DECLINED', 'ESCALATED', 'WITHDRAWN', 'OFFER_ACCEPTED', 'BOOKING_PENDING', 'BOOKED', 'DISBURSED'],
 };

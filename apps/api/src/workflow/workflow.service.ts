@@ -15,7 +15,7 @@ export class WorkflowService {
     if (!canTransition(from, to, actor)) {
       if (actor !== 'SYSTEM' && !canTransition(from, to, 'SYSTEM')) {
         // Distinguish "wrong state" from "wrong role" for clear errors.
-        const anyRoleCan = (['LOAN_OFFICER', 'APPROVER', 'LOAN_OPERATIONS'] as const).some((role) => canTransition(from, to, { ...actor, role }));
+        const anyRoleCan = (['LOAN_OFFICER', 'APPROVER', 'LOAN_OPERATIONS', 'COMPLIANCE'] as const).some((role) => canTransition(from, to, { ...actor, role }));
         if (anyRoleCan) throw new ForbiddenException(`Role ${actor.role} cannot move a case from ${from} to ${to}`);
       }
       throw new ConflictException(`Case is ${from}; it cannot move to ${to}`);

@@ -1,4 +1,4 @@
-export type Role = 'LOAN_OFFICER' | 'APPROVER' | 'LOAN_OPERATIONS';
+export type Role = 'LOAN_OFFICER' | 'APPROVER' | 'LOAN_OPERATIONS' | 'COMPLIANCE';
 export interface SessionUser { id: string; name: string; email: string; role: Role; authorityLimitCentavos: string | null }
 
 export function getUser(): SessionUser | null {
@@ -7,7 +7,7 @@ export function getUser(): SessionUser | null {
 export function signOut() {
   try { localStorage.removeItem('wb_token'); localStorage.removeItem('wb_user'); } catch { /* storage unavailable */ }
 }
-export const ROLE_LABEL: Record<Role, string> = { LOAN_OFFICER: 'Loan officer', APPROVER: 'Approver', LOAN_OPERATIONS: 'Loan operations' };
+export const ROLE_LABEL: Record<Role, string> = { LOAN_OFFICER: 'Loan officer', APPROVER: 'Approver', LOAN_OPERATIONS: 'Loan operations', COMPLIANCE: 'Compliance (read-only)' };
 
 /**
  * One idempotency key per case + action, kept until the action succeeds,

@@ -26,8 +26,13 @@ export function ActionPanel({ detail, user, onChange }: { detail: CaseDetail; us
   let content: React.ReactNode = null;
   if (user.role === 'LOAN_OFFICER' && a.status === 'DRAFT') {
     content = <Button variant="primary" onClick={() => setPending({ title: 'Submit for decision?', body: 'The bureau and sanctions checks run and the decision engine decides. The application cannot be edited afterwards.', label: 'Submit', run: () => post('submit') })}>Submit for decision</Button>;
+  } else if (user.role === 'LOAN_OFFICER' && a.status === 'INFO_REQUESTED') {
+    content = <Button variant="primary" onClick={() => setPending({ title: 'Record statements received?', body: 'Records the borrower’s upload (simulated) and runs the simulated bank-statement analysis. The case returns to review.', label: 'Record and analyse', run: () => post('information/receive') })}>Record statements received</Button>;
   } else if (user.role === 'LOAN_OFFICER' && (a.status === 'REFERRED' || a.status === 'AUTO_DECLINED')) {
-    content = <RecommendForm autoDeclined={a.status === 'AUTO_DECLINED'} productLimits={a.product} onSubmit={(body, summary) => setPending({ title: 'Send recommendation?', body: summary, label: 'Send to approver', run: () => post('recommend', body) })} />;
+    const hard = decisions[0]?.reasonCodes.some((r) => r.code === 'SANCTIONS_MATCH' || r.code === 'AGE_OUT_OF_RANGE');
+    content = hard ? <Alert tone="info">Hard policy decline: this case is read-only for lending staff.{decisions[0]?.reasonCodes.some((r) => r.code === 'SANCTIONS_MATCH') && ' It has been escalated to Compliance.'}</Alert> : <>
+      {a.status === 'REFERRED' && <div className="border-b border-slate-100 pb-3"><Button onClick={() => setPending({ title: 'Request 3 months of bank statements?', body: 'The case waits for the borrower’s documents. The request is recorded in the case history.', label: 'Request', run: () => post('information/request', { months: 3 }) })}>Request bank statements</Button></div>}
+      <RecommendForm autoDeclined={a.status === 'AUTO_DECLINED'} productLimits={a.product} onSubmit={(body, summary) => setPending({ title: 'Send recommendation?', body: summary, label: 'Send to approver', run: () => post('recommend', body) })} /></>;
   } else if (user.role === 'APPROVER' && (a.status === 'RECOMMENDED' || a.status === 'ESCALATED')) {
     const rec = recommendations[0];
     const amount = rec?.action === 'COUNTER_OFFER' ? rec.counterAmountCentavos! : a.amountCentavos;
@@ -51,9 +56,6 @@ export function ActionPanel({ detail, user, onChange }: { detail: CaseDetail; us
       <div className="grid gap-3">
         {error && <Alert>{error.code === 'AUTHORITY_EXCEEDED' ? <><b>Above your authority.</b> {error.msg}</> : error.msg}</Alert>}
         {content}
-        {decisions[0]?.outcome === 'AUTO_DECLINE' && user.role === 'LOAN_OFFICER' && a.status === 'AUTO_DECLINED' && (
-          <p className="text-xs">Sanctions and age declines cannot be overridden; the server will refuse them.</p>
-        )}
       </div>
       <ConfirmDialog open={!!pending} title={pending?.title ?? ''} body={pending?.body} confirmLabel={pending?.label ?? ''} onConfirm={run} onCancel={() => setPending(null)} busy={busy} />
     </Card>

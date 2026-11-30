@@ -2,7 +2,7 @@ import {
   Column, CreateDateColumn, Entity, Index, JoinColumn, ManyToOne, OneToMany, OneToOne,
   PrimaryColumn, PrimaryGeneratedColumn, Unique, UpdateDateColumn, VersionColumn,
 } from 'typeorm';
-import type { ApplicationStatus, CoreBookingResult, Role } from '@whitebank/contracts';
+import type { ApplicationStatus, CoreBookingResult, Role, StatementAnalysis } from '@whitebank/contracts';
 
 /** Money is always integer centavos in a bigint column, surfaced as a string. */
 const centavos = { type: 'bigint' as const };
@@ -57,6 +57,8 @@ export class Application {
   /** Borrower consent to checks and data processing, captured with the application (PRD INT-006). */
   @Column({ type: 'varchar', nullable: true }) consentVersion!: string | null;
   @Column({ type: 'timestamptz', nullable: true }) consentGivenAt!: Date | null;
+  /** When the case was referred; the review SLA (1 business day, PRD §3) runs from here. */
+  @Column({ type: 'timestamptz', nullable: true }) referredAt!: Date | null;
   @ManyToOne(() => User) @JoinColumn() createdBy!: User;
   @VersionColumn() version!: number;
   @CreateDateColumn() createdAt!: Date;
@@ -158,6 +160,34 @@ export class ActivityEvent {
   @CreateDateColumn() createdAt!: Date;
 }
 
+/** A loan officer's request for more information (PRD WF-006), e.g. bank statements. */
+@Entity('information_requests')
+export class InformationRequest {
+  @PrimaryGeneratedColumn('uuid') id!: string;
+  @Index() @Column() applicationId!: string;
+  @Column() item!: string;
+  @Column({ type: 'int' }) months!: number;
+  @Column({ type: 'varchar' }) status!: 'OPEN' | 'RECEIVED';
+  @Column({ type: 'jsonb', nullable: true }) analysis!: StatementAnalysis | null;
+  @ManyToOne(() => User, { eager: true }) @JoinColumn() requestedBy!: User;
+  @CreateDateColumn() requestedAt!: Date;
+  @Column({ type: 'timestamptz', nullable: true }) receivedAt!: Date | null;
+}
+
+/** Raised automatically when sanctions screening hits (PRD F6, CMP-005). Compliance reviews; the case stays read-only. */
+@Entity('compliance_escalations')
+export class ComplianceEscalation {
+  @PrimaryGeneratedColumn('uuid') id!: string;
+  @Column({ unique: true }) applicationId!: string;
+  @Column({ type: 'jsonb' }) reasonCodes!: Array<{ code: string; text: string }>;
+  @Column({ type: 'jsonb' }) watchlist!: string[];
+  @Column({ type: 'varchar' }) status!: 'OPEN' | 'REVIEWED';
+  @Column({ type: 'text', nullable: true }) reviewNote!: string | null;
+  @ManyToOne(() => User, { nullable: true, eager: true }) @JoinColumn() reviewedBy!: User | null;
+  @Column({ type: 'timestamptz', nullable: true }) reviewedAt!: Date | null;
+  @CreateDateColumn() createdAt!: Date;
+}
+
 /** The offer the borrower accepted: final terms, the Truth-in-Lending style disclosure, and the e-signature. */
 @Entity('offers')
 export class Offer {
@@ -230,4 +260,5 @@ export const ENTITIES = [
   User, Applicant, LoanProduct, Application, DecisionRecord, Recommendation,
   Approval, LoanAccount, ScheduleLine, Disbursement, ActivityEvent,
   BookingRequest, SimCoreLoan, SimDisbursement, Offer, SimESignEnvelope,
+  InformationRequest, ComplianceEscalation,
 ];

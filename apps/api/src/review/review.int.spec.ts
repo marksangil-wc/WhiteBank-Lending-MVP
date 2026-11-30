@@ -115,15 +115,14 @@ describe('Review and approval API (integration)', () => {
       expect(r.body.message).toMatch(/SANCTIONS_MATCH/);
     });
 
-    it('regression: an approver cannot approve a sanctions decline via a DECLINE recommendation', async () => {
+    it('regression: a sanctions decline is read-only, so it can never reach an approver', async () => {
       const { id } = await submitted('Ramon Cruz', 50_000, 12);
-      await http().post(`/applications/${id}/recommend`).set(as(officer)).send({ action: 'DECLINE' }).expect(201);
-      const r = await http().post(`/applications/${id}/decide`).set(as(approver)).send({ decision: 'APPROVE', overrideReasonCode: 'EXISTING_RELATIONSHIP' }).expect(422);
-      expect(r.body.message).toMatch(/SANCTIONS_MATCH/);
-      const d = await http().get(`/applications/${id}`).set(as(approver));
-      expect(d.body.application.status).toBe('RECOMMENDED');
-      expect(d.body.approvals).toHaveLength(0);
-      await http().post(`/applications/${id}/decide`).set(as(approver)).send({ decision: 'DECLINE' }).expect(201);
+      for (const action of ['DECLINE', 'APPROVE', 'COUNTER_OFFER']) {
+        const r = await http().post(`/applications/${id}/recommend`).set(as(officer)).send({ action, counterAmountCentavos: PHP(30_000), counterTenorMonths: 12, overrideReasonCode: 'OTHER', note: 'x' }).expect(422);
+        expect(r.body.message).toMatch(/SANCTIONS_MATCH/);
+      }
+      const d = await http().get(`/applications/${id}`).set(as(officer));
+      expect(d.body.application.status).toBe('AUTO_DECLINED');
     });
 
     it('an approver approving against a decline recommendation needs a reason', async () => {

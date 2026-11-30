@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { Shell } from '@/components/shell';
-import { Alert, Card, StatusPill } from '@/components/ui';
+import { Alert, Card, SlaChip, StatusPill } from '@/components/ui';
 import { ActionPanel } from '@/components/action-panel';
 import { BookingPanel } from '@/components/booking-panel';
 import { DecisionCard } from '@/components/decision-card';
@@ -11,12 +11,13 @@ import { OfferPanel } from '@/components/offer-panel';
 import { api } from '@/lib/api';
 import { peso } from '@/lib/money';
 import { getUser } from '@/lib/session';
-import type { CaseDetail, Status } from '@/lib/types';
+import { slaState, type CaseDetail, type Status } from '@/lib/types';
+import { InfoCard, EscalationCard } from '@/components/case-extras';
 
 const STAGES: Array<{ label: string; statuses: Status[] }> = [
   { label: 'Application', statuses: ['DRAFT'] },
   { label: 'Decision', statuses: ['SUBMITTED', 'AUTO_APPROVED', 'AUTO_DECLINED', 'REFERRED'] },
-  { label: 'Review', statuses: ['RECOMMENDED', 'ESCALATED'] },
+  { label: 'Review', statuses: ['INFO_REQUESTED', 'RECOMMENDED', 'ESCALATED'] },
   { label: 'Approved', statuses: ['APPROVED', 'DECLINED'] },
   { label: 'Offer', statuses: ['OFFER_ACCEPTED'] },
   { label: 'Booking', statuses: ['BOOKING_PENDING', 'BOOKED'] },
@@ -28,6 +29,7 @@ const BANNER: Partial<Record<Status, { tone: 'ok' | 'warn' | 'error' | 'info'; t
   AUTO_APPROVED: { tone: 'ok', text: 'Approved automatically. The loan officer sends the offer to the borrower for e-signature.' },
   AUTO_DECLINED: { tone: 'error', text: 'Declined automatically. See the reason codes below.' },
   REFERRED: { tone: 'warn', text: 'Referred for manual review. A loan officer must recommend a decision.' },
+  INFO_REQUESTED: { tone: 'warn', text: 'Waiting for the borrower’s documents. Record them when they arrive; review continues after the analysis.' },
   RECOMMENDED: { tone: 'info', text: 'Recommendation made. Waiting for an approver within authority.' },
   ESCALATED: { tone: 'warn', text: 'Escalated: above the first approver’s authority. Waiting for a higher approver.' },
   APPROVED: { tone: 'ok', text: 'Approved by an approver. The loan officer sends the offer to the borrower for e-signature.' },
@@ -51,7 +53,7 @@ export default function CasePage() {
 
   if (error && !data) return <Shell><Alert>{error}</Alert><p className="mt-3 text-sm"><Link className="underline" href="/queue">Back to queue</Link></p></Shell>;
   if (!data || !user) return <Shell><p className="text-sm">Loading…</p></Shell>;
-  const { application: a, decisions, recommendations, approvals, activity } = data;
+  const { application: a, decisions, recommendations, approvals, activity, informationRequests, escalation } = data;
   const stageIdx = STAGES.findIndex((s) => s.statuses.includes(a.status));
   const banner = BANNER[a.status];
   const stopped = ['AUTO_DECLINED', 'DECLINED', 'WITHDRAWN'].includes(a.status);
@@ -69,7 +71,7 @@ export default function CasePage() {
             <span>Purpose: {a.purpose}</span>
           </div>
         </div>
-        <StatusPill status={a.status} />
+        <div className="flex flex-col items-end gap-1"><StatusPill status={a.status} /><SlaChip sla={slaState(a.referredAt, a.status)} /></div>
       </div>
 
       <ol className="my-4 flex gap-1 overflow-x-auto" aria-label="Progress">
@@ -82,7 +84,9 @@ export default function CasePage() {
 
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(300px,1fr)]">
         <div className="grid min-w-0 gap-4">
+          {escalation && <EscalationCard escalation={escalation} user={user} onChange={load} />}
           {decisions[0] && <DecisionCard caseId={a.id} decision={decisions[0]} />}
+          {informationRequests.length > 0 && <InfoCard requests={informationRequests} declaredIncome={a.applicant.monthlyIncomeCentavos} />}
           <OfferPanel app={a} user={user} onChange={load} />
           <BookingPanel app={a} user={user} onChange={load} />
           {(recommendations.length > 0 || approvals.length > 0) && (

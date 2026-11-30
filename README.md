@@ -9,7 +9,7 @@ A personal loan, from application to booking: automated decision, referral revie
 > Bureau, KYC/AML, eKYC, core banking and disbursement are **simulated** inside this repo (`apps/api/src/simulators`), each behind a port in `packages/contracts`. No real provider is called. All data is synthetic.
 
 ## Deploy (Render — the challenge dev environment)
-The challenge dev environment is Render, Singapore region: API https://whitebank-lending-mvp.onrender.com, web https://whitebank-web.onrender.com, managed Postgres, auto-deployed from GitHub `main`.
+The challenge dev environment is Render, Singapore region: API https://whitebank-lending-mvp.onrender.com, web https://whitebank-web.onrender.com, managed Postgres, deployed from GitHub `main`.
 
 Three resources in the **same region** (e.g. Singapore) so the API reaches the database over Render's private network.
 
@@ -86,7 +86,7 @@ pnpm db:reset-demo
     condo (title `CCT-SIM-0451`), *Order appraisal* (₱5.6M, LTV 80.4%), submit → referred `LTV_ABOVE_CAP`; recommend.
     Ana Approver: *Refer to committee*; Ana, Sam and Paolo vote → approved with conditions and minutes. Lea sends the
     offer; Oscar records lien and insurance; book as in F1 → paid to the developer.
-11. **F7 collections** – Jun Ramos (collector): *Collections* → *Run delinquency* → Teresa Villanueva, 34 DPD (31–60).
+11. **F7 collections** – Jun Ramos (collector): *Collections* → *Run delinquency job* → Teresa Villanueva, 34 DPD (31–60).
     Log a call and a promise to pay (calls outside 08:00–20:00 Manila are refused). Propose a restructure; Ana approves
     → rebooked with an exact new schedule. Demo servicing controls (ops): *Demo → Servicing controls*.
 

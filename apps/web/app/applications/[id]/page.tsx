@@ -44,6 +44,8 @@ export default function CasePage() {
   const { id } = useParams<{ id: string }>();
   const [data, setData] = useState<CaseDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  useEffect(() => { const e = new URLSearchParams(window.location.search).get('submitError'); if (e) setSubmitError(e); }, []);
   const user = typeof window !== 'undefined' ? getUser() : null;
 
   const load = useCallback(() => api<CaseDetail>(`/applications/${id}`)
@@ -81,6 +83,7 @@ export default function CasePage() {
         ))}
       </ol>
       {error && <div className="mb-3"><Alert>Could not refresh this case: {error}. <button className="font-bold underline" onClick={() => load()}>Try again</button></Alert></div>}
+      {submitError && a.status === 'DRAFT' && <div className="mb-3"><Alert>The draft was saved, but submitting failed: {submitError}. Fix it here and submit again.</Alert></div>}
       {banner && <div className="mb-4"><Alert tone={banner.tone}>{banner.text}</Alert></div>}
 
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(300px,1fr)]">
@@ -89,7 +92,7 @@ export default function CasePage() {
           {decisions[0] && <DecisionCard caseId={a.id} decision={decisions[0]} />}
           {informationRequests.length > 0 && <InfoCard requests={informationRequests} declaredIncome={a.applicant.monthlyIncomeCentavos} />}
           <OfferPanel app={a} user={user} onChange={load} />
-          <BookingPanel app={a} user={user} onChange={load} />
+          <BookingPanel app={a} user={user} onChange={load} preparedById={[...activity].reverse().find((e) => e.action === 'BOOKING_PREPARED')?.actorId ?? null} />
           {(recommendations.length > 0 || approvals.length > 0) && (
             <Card title="Review">
               <ul className="space-y-3 text-sm">

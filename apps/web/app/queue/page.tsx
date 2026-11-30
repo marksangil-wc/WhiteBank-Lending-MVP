@@ -14,7 +14,7 @@ const MY_ACTION: Record<Role, Status[]> = {
   LOAN_OPERATIONS: ['OFFER_ACCEPTED', 'BOOKING_PENDING', 'BOOKED'],
   COMPLIANCE: ['AUTO_DECLINED'],
   BRANCH_OFFICER: ['DRAFT'],
-  CREDIT_RISK: ['REFERRED'],
+  CREDIT_RISK: [], // credit risk never acts on a case
 };
 
 export default function Queue() {

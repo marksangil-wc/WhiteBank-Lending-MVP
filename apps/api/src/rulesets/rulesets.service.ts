@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { isUniqueViolation } from '../db/errors';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, EntityManager } from 'typeorm';
 import { AuthUser } from '../auth/auth.guard';
@@ -44,6 +45,8 @@ export class RulesetsService {
   async create(params: EditableParams, notes: string, user: AuthUser) {
     validateParams(params);
     return this.ds.transaction(async (m) => {
+      // Serialise version numbering so two drafts created at once get different names.
+      await m.query(`SELECT pg_advisory_xact_lock(hashtext('rulesets.version'))`);
       const count = await m.count(Ruleset);
       const version = `ruleset-v${count + 1}`;
       const r = await m.save(Ruleset, m.create(Ruleset, { version, params: { ...params, version }, status: 'DRAFT', notes, createdBy: { id: user.id } as User, testReport: null }));
@@ -61,7 +64,8 @@ export class RulesetsService {
     const samples: Array<{ reference: string; from: string; to: string }> = [];
     let changed = 0;
     for (const d of decisions) {
-      const inputs = d.inputs as unknown as DecisionInputs;
+      // Compare thresholds only: a decision recorded while the kill switch was on is replayed with automation on.
+      const inputs = { ...(d.inputs as unknown as DecisionInputs), automationPaused: false };
       const before = decide(inputs).outcome;
       const after = decide(inputs, r.params).outcome;
       if (before !== after) {
@@ -83,6 +87,8 @@ export class RulesetsService {
     return this.ds.transaction(async (m) => {
       const r = await this.lock(m, id);
       if (r.status !== 'DRAFT') throw new ConflictException(`Ruleset is ${r.status}`);
+      const who = await m.findOneOrFail(Ruleset, { where: { id }, relations: { createdBy: true } });
+      if (who.createdBy?.id !== user.id) throw new ForbiddenException('Only the drafter can submit their draft');
       if (!r.testReport) throw new ConflictException('Run the test harness before submitting for approval');
       r.status = 'PENDING_APPROVAL';
       await m.save(Ruleset, r);
@@ -93,24 +99,39 @@ export class RulesetsService {
 
   /** Maker-checker publish: a second credit-risk user approves into SHADOW (observe only) or LIVE. */
   async approve(id: string, mode: 'SHADOW' | 'LIVE', user: AuthUser) {
-    return this.ds.transaction(async (m) => {
-      const r = await this.lock(m, id);
-      const allowed = mode === 'LIVE' ? ['PENDING_APPROVAL', 'SHADOW'] : ['PENDING_APPROVAL'];
-      if (!allowed.includes(r.status)) throw new ConflictException(`Ruleset is ${r.status}; cannot make it ${mode}`);
-      const creator = await m.findOne(Ruleset, { where: { id }, relations: { createdBy: true } });
-      if (creator?.createdBy?.id === user.id) throw new ForbiddenException('Maker-checker: you drafted this ruleset, so another credit-risk user must approve it');
-      await m.update(Ruleset, { status: mode }, { status: 'RETIRED' }); // one LIVE and at most one SHADOW at a time
-      Object.assign(r, { status: mode, approvedBy: { id: user.id } as User, approvedAt: new Date() });
-      await m.save(Ruleset, r);
-      await this.audit(m, user, mode === 'LIVE' ? 'RULESET_PUBLISHED_LIVE' : 'RULESET_PUBLISHED_SHADOW', { version: r.version });
-      return r;
-    });
+    try {
+      return await this.ds.transaction(async (m) => {
+        const r = await this.lock(m, id);
+        const allowed = mode === 'LIVE' ? ['PENDING_APPROVAL', 'SHADOW'] : ['PENDING_APPROVAL'];
+        if (!allowed.includes(r.status)) throw new ConflictException(`Ruleset is ${r.status}; cannot make it ${mode}`);
+        const who = await m.findOneOrFail(Ruleset, { where: { id }, relations: { createdBy: true, approvedBy: true } });
+        if (who.createdBy?.id === user.id) throw new ForbiddenException('Maker-checker: you drafted this ruleset, so another credit-risk user must approve it');
+        if (r.status === 'SHADOW' && who.approvedBy?.id === user.id) {
+          throw new ForbiddenException('Maker-checker: you approved the shadow run, so a different credit-risk user must make it live');
+        }
+        // Lock the row being replaced so concurrent approvals queue; the partial unique index is the backstop.
+        await m.find(Ruleset, { where: { status: mode }, lock: { mode: 'pessimistic_write' }, loadEagerRelations: false });
+        await m.update(Ruleset, { status: mode }, { status: 'RETIRED' });
+        Object.assign(r, { status: mode, approvedBy: { id: user.id } as User, approvedAt: new Date() });
+        await m.save(Ruleset, r);
+        await this.audit(m, user, mode === 'LIVE' ? 'RULESET_PUBLISHED_LIVE' : 'RULESET_PUBLISHED_SHADOW', { version: r.version });
+        return r;
+      });
+    } catch (e) {
+      if (isUniqueViolation(e)) throw new ConflictException(`Another ruleset was made ${mode} at the same time; reload and try again`);
+      throw e;
+    }
   }
 
+  /** The drafter may withdraw their own DRAFT; once submitted, only another credit-risk user can reject it. */
   async reject(id: string, user: AuthUser) {
     return this.ds.transaction(async (m) => {
       const r = await this.lock(m, id);
       if (!['DRAFT', 'PENDING_APPROVAL', 'SHADOW'].includes(r.status)) throw new ConflictException(`Ruleset is ${r.status}`);
+      const who = await m.findOneOrFail(Ruleset, { where: { id }, relations: { createdBy: true } });
+      const mine = who.createdBy?.id === user.id;
+      if (r.status === 'DRAFT' && !mine) throw new ForbiddenException('Only the drafter can withdraw a draft');
+      if (r.status !== 'DRAFT' && mine) throw new ForbiddenException('Maker-checker: another credit-risk user must reject a submitted ruleset');
       r.status = 'REJECTED';
       await m.save(Ruleset, r);
       await this.audit(m, user, 'RULESET_REJECTED', { version: r.version });
@@ -123,9 +144,11 @@ export class RulesetsService {
     const r = await this.get(id);
     const rows = await this.ds.getRepository(DecisionRecord).createQueryBuilder('d')
       .where(`d.shadow ->> 'version' = :v`, { v: r.version }).getMany();
-    const agree = rows.filter((d) => d.shadow?.outcome === d.outcome).length;
+    // Compare against the live ruleset's outcome on the same inputs (stored at decision time), not the acted-on outcome.
+    const base = (d: DecisionRecord) => d.shadow?.baselineOutcome ?? d.outcome;
+    const agree = rows.filter((d) => d.shadow?.outcome === base(d)).length;
     const pairs: Record<string, number> = {};
-    for (const d of rows) if (d.shadow && d.shadow.outcome !== d.outcome) pairs[`${d.outcome} → ${d.shadow.outcome}`] = (pairs[`${d.outcome} → ${d.shadow.outcome}`] ?? 0) + 1;
+    for (const d of rows) if (d.shadow && d.shadow.outcome !== base(d)) pairs[`${base(d)} → ${d.shadow.outcome}`] = (pairs[`${base(d)} → ${d.shadow.outcome}`] ?? 0) + 1;
     return { version: r.version, decisions: rows.length, agree, disagree: rows.length - agree, disagreements: pairs };
   }
 
@@ -143,7 +166,10 @@ export class RulesetsService {
 
   events() { return this.ds.getRepository(ConfigEvent).find({ order: { createdAt: 'DESC' }, take: 50 }); }
 
-  /** Decisions pinned to a ruleset version keep it; this tells credit risk how many cases are still in flight on each. */
+  /**
+   * Undecided applications per pinned ruleset version. Only drafts count: the version is consumed when the case is
+   * submitted and decided (submit is synchronous), after which the decision record carries its own thresholds.
+   */
   async inFlight() {
     const rows = await this.ds.getRepository(Application).createQueryBuilder('a')
       .select('a.rulesetVersion', 'version').addSelect('COUNT(*)', 'count')

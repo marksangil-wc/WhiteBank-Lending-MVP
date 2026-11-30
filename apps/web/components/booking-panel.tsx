@@ -8,7 +8,7 @@ import { Alert, Button, Card, ConfirmDialog } from './ui';
 
 type Action = 'prepare' | 'confirm' | 'disburse';
 
-export function BookingPanel({ app: a, user, onChange }: { app: Application; user: SessionUser; onChange: () => void }) {
+export function BookingPanel({ app: a, user, onChange, preparedById }: { app: Application; user: SessionUser; onChange: () => void; preparedById: string | null }) {
   const [account, setAccount] = useState<{ loanAccount: LoanAccount; schedule: ScheduleLine[]; disbursement?: Disbursement | null } | null>(null);
   const [recon, setRecon] = useState<Reconciliation | null>(null);
   const [pending, setPending] = useState<Action | null>(null);
@@ -85,7 +85,7 @@ export function BookingPanel({ app: a, user, onChange }: { app: Application; use
         {showOpsActions && (
           <div className="flex flex-wrap items-center gap-2">
             {a.status === 'OFFER_ACCEPTED' && <Button variant="primary" disabled={!checklist?.allOk} onClick={() => setPending('prepare')}>Prepare booking</Button>}
-            {a.status === 'BOOKING_PENDING' && <><Button variant="primary" onClick={() => setPending('confirm')}>Confirm and book loan</Button><span className="text-xs">Must be a different operations user from the one who prepared it.</span></>}
+            {a.status === 'BOOKING_PENDING' && <><Button variant="primary" disabled={preparedById === user.id} onClick={() => setPending('confirm')}>Confirm and book loan</Button><span className="text-xs">{preparedById === user.id ? 'You prepared this booking, so a different operations user must confirm it.' : 'Must be a different operations user from the one who prepared it.'}</span></>}
             {a.status === 'BOOKED' && <Button variant="primary" onClick={() => setPending('disburse')}>Disburse funds</Button>}
           </div>
         )}

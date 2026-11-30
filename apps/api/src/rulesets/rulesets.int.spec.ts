@@ -3,14 +3,14 @@ import { bootHarness, Harness, PHP } from '../test/harness';
 
 describe('Rule change with maker-checker, shadow mode and kill switch — PRD F8 (integration)', () => {
   let h: Harness;
-  let risk: string, risk2: string, officer: string;
+  let risk: string, risk2: string, risk3: string, officer: string;
   const http = () => request(h.app.getHttpServer());
   const as = (t: string) => ({ Authorization: `Bearer ${t}` });
   const v1 = { ageMin: 21, ageMax: 65, dtiCapBps: 4000, thinFileTradelines: 3, approveFrom: 700, referFrom: 600, incomeMismatchBps: 1000 };
 
   beforeAll(async () => {
     h = await bootHarness();
-    [risk, risk2, officer] = await Promise.all([h.token('risk@whitebank.test'), h.token('risk2@whitebank.test'), h.token('officer@whitebank.test')]);
+    [risk, risk2, risk3, officer] = await Promise.all([h.token('risk@whitebank.test'), h.token('risk2@whitebank.test'), h.token('risk3@whitebank.test'), h.token('officer@whitebank.test')]);
   });
   afterAll(() => h?.close());
 
@@ -49,7 +49,10 @@ describe('Rule change with maker-checker, shadow mode and kill switch — PRD F8
     const report = await http().get(`/rulesets/${d.body.id}/shadow-report`).set(as(risk)).expect(200);
     expect(report.body).toMatchObject({ decisions: 1, disagree: 1, disagreements: { 'AUTO_APPROVE → REFER': 1 } });
 
-    await http().post(`/rulesets/${d.body.id}/approve`).set(as(risk2)).send({ mode: 'LIVE' }).expect(201);
+    // Maker-checker: the shadow approver cannot also make it live; a third user can.
+    const twice = await http().post(`/rulesets/${d.body.id}/approve`).set(as(risk2)).send({ mode: 'LIVE' }).expect(403);
+    expect(twice.body.message).toMatch(/approved the shadow run/);
+    await http().post(`/rulesets/${d.body.id}/approve`).set(as(risk3)).send({ mode: 'LIVE' }).expect(201);
     const list = await http().get('/rulesets').set(as(risk)).expect(200);
     expect(list.body.find((r: { version: string }) => r.version === 'ruleset-v1').status).toBe('RETIRED');
 
@@ -90,6 +93,66 @@ describe('Rule change with maker-checker, shadow mode and kill switch — PRD F8
       await http().post(`/products/${p.id}/kill-switch`).set(as(risk)).send({ paused: false }).expect(201);
     }
     expect((await submit((await draft('Maria Santos', 150_000, 24)).id)).application.status).toBe('AUTO_APPROVED');
+  });
+
+  async function pending(approveFrom: number) {
+    const d = await http().post('/rulesets').set(as(risk)).send({ ...v1, approveFrom }).expect(201);
+    await http().post(`/rulesets/${d.body.id}/test`).set(as(risk)).expect(201);
+    await http().post(`/rulesets/${d.body.id}/submit`).set(as(risk)).expect(201);
+    return d.body.id as string;
+  }
+
+  it('regression: two rulesets approved to LIVE at the same moment leave exactly one LIVE', async () => {
+    const [a, b] = [await pending(701), await pending(702)];
+    const rs = await Promise.all([a, b].map((id) => http().post(`/rulesets/${id}/approve`).set(as(risk2)).send({ mode: 'LIVE' })));
+    // Serialised by the lock: the second either replaces the first (201) or loses to the unique index (409).
+    rs.forEach((r) => expect([201, 409]).toContain(r.status));
+    expect(rs.some((r) => r.status === 201)).toBe(true);
+    const list = await http().get('/rulesets').set(as(risk)).expect(200);
+    expect(list.body.filter((r: { status: string }) => r.status === 'LIVE')).toHaveLength(1);
+    // back to the original policy
+    const back = await pending(700);
+    await http().post(`/rulesets/${back}/approve`).set(as(risk2)).send({ mode: 'LIVE' }).expect(201);
+  });
+
+  it('regression: two drafts created at once get different versions (no 500)', async () => {
+    const rs = await Promise.all([1, 2].map(() => http().post('/rulesets').set(as(risk)).send(v1)));
+    expect(rs.map((r) => r.status)).toEqual([201, 201]);
+    expect(new Set(rs.map((r) => r.body.version)).size).toBe(2);
+    for (const r of rs) await http().post(`/rulesets/${r.body.id}/reject`).set(as(risk)).expect(201); // drafter withdraws own drafts
+  });
+
+  it('regression: only the drafter withdraws a draft; a submitted ruleset needs another user to reject it', async () => {
+    const d = await http().post('/rulesets').set(as(risk)).send(v1).expect(201);
+    await http().post(`/rulesets/${d.body.id}/reject`).set(as(risk2)).expect(403);
+    await http().post(`/rulesets/${d.body.id}/submit`).set(as(risk2)).expect(403);
+    await http().post(`/rulesets/${d.body.id}/test`).set(as(risk)).expect(201);
+    await http().post(`/rulesets/${d.body.id}/submit`).set(as(risk)).expect(201);
+    await http().post(`/rulesets/${d.body.id}/reject`).set(as(risk)).expect(403);
+    await http().post(`/rulesets/${d.body.id}/reject`).set(as(risk2)).expect(201);
+  });
+
+  it('regression: shadow agreement and the test harness ignore the kill switch and compare against LIVE', async () => {
+    const id = await pending(760);
+    await http().post(`/rulesets/${id}/approve`).set(as(risk2)).send({ mode: 'SHADOW' }).expect(201);
+    const p = await h.product();
+    await http().post(`/products/${p.id}/kill-switch`).set(as(risk)).send({ paused: true }).expect(201);
+    try {
+      const s = await submit((await draft('Maria Santos', 150_000, 24)).id);
+      expect(s.application.status).toBe('REFERRED'); // paused
+      expect(s.decision.shadow).toMatchObject({ outcome: 'REFER', baselineVersion: expect.stringMatching(/^ruleset-v\d+$/), baselineOutcome: 'AUTO_APPROVE' });
+      const rep = await http().get(`/rulesets/${id}/shadow-report`).set(as(risk)).expect(200);
+      expect(rep.body).toMatchObject({ decisions: 1, disagree: 1, disagreements: { 'AUTO_APPROVE → REFER': 1 } });
+      // A draft identical to the live thresholds must not report the paused decision as changed
+      // (paused REFER vs unpaused AUTO_APPROVE would look like a policy change if the switch leaked in).
+      const same = await http().post('/rulesets').set(as(risk)).send(v1).expect(201);
+      const t = await http().post(`/rulesets/${same.body.id}/test`).set(as(risk)).expect(201);
+      expect(t.body.samples.map((x: { reference: string }) => x.reference)).not.toContain(s.application.reference);
+      await http().post(`/rulesets/${same.body.id}/reject`).set(as(risk)).expect(201);
+    } finally {
+      await http().post(`/products/${p.id}/kill-switch`).set(as(risk)).send({ paused: false }).expect(201);
+      await http().post(`/rulesets/${id}/reject`).set(as(risk2)).expect(201);
+    }
   });
 
   it('rejects invalid thresholds and non-credit-risk users', async () => {

@@ -29,7 +29,7 @@ export function ActionPanel({ detail, user, onChange }: { detail: CaseDetail; us
     const needsIncome = scanned && !a.verifiedIncomeCentavos;
     content = <div className="grid gap-3">
       {/* keyed on the scan so the income field starts from the OCR figure once a payslip exists */}
-      <PayslipStep key={detail.documents.at(-1)?.id ?? 'no-scan'} detail={detail} onScan={() => post('documents/payslip').then(onChange).catch((e) => setError({ msg: (e as Error).message }))}
+      <PayslipStep key={detail.documents.at(-1)?.id ?? 'no-scan'} detail={detail} onScan={() => post('documents/payslip').then(() => { setError(null); onChange(); }).catch((e) => setError({ msg: (e as Error).message }))}
         onConfirm={(c) => setPending({ title: `Confirm verified income ${peso(c)}/month?`, body: 'The decision uses this figure for debt-to-income and refers the case if it differs from declared income by more than the policy allows.', label: 'Confirm', run: () => post('verified-income', { monthlyIncomeCentavos: c }) })} />
       <div><Button variant="primary" disabled={needsIncome} onClick={() => setPending({ title: 'Submit for decision?', body: 'The bureau and sanctions checks run and the decision engine decides. The application cannot be edited afterwards.', label: 'Submit', run: () => post('submit') })}>Submit for decision</Button>
       {needsIncome && <p className="mt-1 text-xs">Confirm the verified income first.</p>}</div>
@@ -58,6 +58,11 @@ export function ActionPanel({ detail, user, onChange }: { detail: CaseDetail; us
       onEscalate={(note) => setPending({ title: 'Escalate to a higher approver?', body: `${peso(amount)} is above your authority. A higher approver must decide.`, label: 'Escalate', run: () => post('escalate', { note }) })} />;
   }
 
+  // Withdrawal (PRD WF-012): a draft, a referral, or a case waiting for documents the borrower never sends.
+  const canWithdraw = (user.role === 'LOAN_OFFICER' && ['DRAFT', 'REFERRED', 'INFO_REQUESTED'].includes(a.status)) || (user.role === 'BRANCH_OFFICER' && a.status === 'DRAFT');
+  if (canWithdraw && !decisions[0]?.reasonCodes.some((r) => r.code === 'SANCTIONS_MATCH')) {
+    content = <>{content}<div className="border-t border-slate-100 pt-3"><Button variant="danger" onClick={() => setPending({ title: 'Withdraw this application?', body: 'The case closes as withdrawn and cannot be reopened. The reason is recorded in the case history.', label: 'Withdraw', run: () => post('withdraw', { reason: 'Withdrawn by staff on the borrower’s request' }) })}>Withdraw application</Button></div></>;
+  }
   if (!content && !error) return null;
   return (
     <Card title="Your action">
@@ -165,7 +170,7 @@ function DecideForm({ amount, tenor, limit, overLimit, canEscalate, recDecline, 
 function PayslipStep({ detail, onScan, onConfirm }: { detail: CaseDetail; onScan: () => void; onConfirm: (centavos: string) => void }) {
   const a = detail.application;
   const doc = detail.documents.at(-1);
-  const [income, setIncome] = useState(doc ? (BigInt(doc.extraction.monthlyIncomeCentavos) / 100n).toString() : '');
+  const [income, setIncome] = useState(doc ? centavosToPesoInput(doc.extraction.monthlyIncomeCentavos) : '');
   const [err, setErr] = useState<string | null>(null);
   if (!doc) return <div className="text-sm"><p className="mb-1">Optional for branch-assisted applications: scan the borrower’s payslip.</p><Button onClick={onScan}>Scan payslip (simulated OCR)</Button></div>;
   return (
@@ -181,4 +186,11 @@ function PayslipStep({ detail, onScan, onConfirm }: { detail: CaseDetail; onScan
           </form>}
     </div>
   );
+}
+
+/** Exact peso text for an input, keeping centavos (4567850 → "45678.50"). */
+function centavosToPesoInput(c: string): string {
+  const v = BigInt(c);
+  const frac = v % 100n;
+  return frac === 0n ? (v / 100n).toString() : `${v / 100n}.${frac.toString().padStart(2, '0')}`;
 }

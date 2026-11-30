@@ -123,6 +123,17 @@ describe('decide — income mismatch (PRD F3)', () => {
   });
 });
 
+describe('decide — income mismatch is judged on the payslip, not the typed figure (regression)', () => {
+  it('still refers when staff confirm a figure equal to declared income but the payslip says otherwise', () => {
+    const r = decide(base({ monthlyIncomeCentavos: PHP(70_000), payslipIncomeCentavos: PHP(40_000), verifiedIncomeCentavos: PHP(40_000) }));
+    expect(r.reasonCodes.map((c) => c.code)).toContain('INCOME_MISMATCH');
+  });
+  it('uses the confirmed figure for DTI', () => {
+    const r = decide(base({ monthlyIncomeCentavos: PHP(85_000), payslipIncomeCentavos: PHP(84_000), verifiedIncomeCentavos: PHP(60_000) }));
+    expect(r.ruleResults.find((x) => x.code === 'DTI')!.detail).toMatch(/DTI 26\.\d\d%/);
+  });
+});
+
 describe('decide — kill switch (PRD F8)', () => {
   it('sends an auto-approval to manual review', () => {
     const r = decide(base({ automationPaused: true }));

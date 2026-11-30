@@ -15,7 +15,7 @@ export interface Decision {
 export interface Person { id: string; name: string; role: string }
 export interface Recommendation { id: string; action: 'APPROVE' | 'DECLINE' | 'COUNTER_OFFER'; counterAmountCentavos: string | null; counterTenorMonths: number | null; overrideReasonCode: string | null; note: string | null; preparedBy: Person; createdAt: string }
 export interface Approval { id: string; decision: 'APPROVED' | 'DECLINED' | 'ESCALATED'; approvedAmountCentavos: string; approvedTenorMonths: number; decidedBy: Person; createdAt: string }
-export interface Activity { id: string; actorLabel: string; action: string; fromStatus: string | null; toStatus: string | null; payload: Record<string, unknown>; createdAt: string }
+export interface Activity { id: string; actorId: string | null; actorLabel: string; action: string; fromStatus: string | null; toStatus: string | null; payload: Record<string, unknown>; createdAt: string }
 export interface StatementAnalysis { months: number; averageMonthlyCreditsCentavos: string; verifiedMonthlyIncomeCentavos: string; matchesDeclared: boolean; source: string }
 export interface InformationRequest { id: string; item: string; months: number; status: 'OPEN' | 'RECEIVED'; analysis: StatementAnalysis | null; requestedBy: Person; requestedAt: string; receivedAt: string | null }
 export interface Escalation { id: string; applicationId: string; reasonCodes: Array<{ code: string; text: string }>; watchlist: string[]; status: 'OPEN' | 'REVIEWED'; reviewNote: string | null; reviewedBy: Person | null; reviewedAt: string | null; createdAt: string; reference?: string; applicant?: string }

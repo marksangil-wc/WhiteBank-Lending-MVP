@@ -19,6 +19,7 @@ export async function seed(ds: DataSource) {
       { email: 'branch@whitebank.test', name: 'Grace Lim', role: 'BRANCH_OFFICER', authorityLimitCentavos: null },
       { email: 'risk@whitebank.test', name: 'Celia Ortiz', role: 'CREDIT_RISK', authorityLimitCentavos: null },
       { email: 'risk2@whitebank.test', name: 'Rafael Gomez', role: 'CREDIT_RISK', authorityLimitCentavos: null },
+      { email: 'risk3@whitebank.test', name: 'Hannah Lopez', role: 'CREDIT_RISK', authorityLimitCentavos: null },
     ], ['email']);
 
     await m.upsert(LoanProduct, [{

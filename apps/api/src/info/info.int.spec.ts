@@ -58,6 +58,16 @@ describe('Information requests and statement analysis — PRD F2 (integration)',
     await http().post(`/applications/${id}/information/receive`).set(as(officer)).expect(201);
   });
 
+  it('regression: a case waiting for documents can be withdrawn with a reason', async () => {
+    const { id } = await referredJoel();
+    await http().post(`/applications/${id}/information/request`).set(as(officer)).send({ months: 3 }).expect(201);
+    await http().post(`/applications/${id}/withdraw`).set(as(officer)).send({ reason: ' ' }).expect(400);
+    await http().post(`/applications/${id}/withdraw`).set(as(approver)).send({ reason: 'x' }).expect(403);
+    const r = await http().post(`/applications/${id}/withdraw`).set(as(officer)).send({ reason: 'Borrower stopped responding' }).expect(201);
+    expect(r.body.status).toBe('WITHDRAWN');
+    await http().post(`/applications/${id}/information/receive`).set(as(officer)).expect(409);
+  });
+
   it('only loan officers request information, only on referred cases, for 1–12 months', async () => {
     const { id } = await referredJoel();
     await http().post(`/applications/${id}/information/request`).set(as(approver)).send({ months: 3 }).expect(403);

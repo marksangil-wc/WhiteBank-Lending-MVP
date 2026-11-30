@@ -37,13 +37,15 @@ export default function Rulesets() {
   const load = useCallback(async () => {
     try {
       const [r, e, p] = await Promise.all([api<Ruleset[]>('/rulesets'), api<ConfigEvent[]>('/config-events'), api<Array<Product & { automationPaused?: boolean }>>('/products')]);
-      setRows(r); setEvents(e); setProduct(p[0]);
+      setRows(r); setEvents(e); setProduct(p.find((x) => x.code === 'PL-STD') ?? p[0]);
       const live = r.find((x) => x.status === 'LIVE');
       if (live) setForm((f) => (Object.keys(f).length ? f : Object.fromEntries(FIELDS.map(({ k }) => [k, String(live.params[k])]))));
+      // Rebuilt on every load, so a ruleset that left SHADOW no longer shows a report.
+      const reports: typeof shadow = {};
       for (const s of r.filter((x) => x.status === 'SHADOW')) {
-        const rep = await api<{ decisions: number; agree: number; disagree: number; disagreements: Record<string, number> }>(`/rulesets/${s.id}/shadow-report`);
-        setShadow((m) => ({ ...m, [s.id]: rep }));
+        reports[s.id] = await api<{ decisions: number; agree: number; disagree: number; disagreements: Record<string, number> }>(`/rulesets/${s.id}/shadow-report`);
       }
+      setShadow(reports);
     } catch (e) { setMsg({ tone: 'error', text: (e as Error).message }); }
   }, []);
   useEffect(() => { load(); }, [load]);
@@ -102,12 +104,13 @@ export default function Rulesets() {
                   )}
                   {shadow[r.id] && <div className="rounded-lg bg-blue-50 p-2 text-xs text-blue-800"><b>Shadow report:</b> {shadow[r.id].decisions} live decisions, {shadow[r.id].agree} agree, {shadow[r.id].disagree} disagree {Object.entries(shadow[r.id].disagreements).map(([k, n]) => <span key={k} className="ml-1 font-mono">{k}: {n}</span>)}</div>}
                   <div className="flex flex-wrap gap-2">
-                    {r.status === 'DRAFT' && <Button onClick={() => act(`Test ${r.version}?`, 'Replays every stored decision with these thresholds and shows what would change. Nothing is changed.', 'Run test', () => post(`/rulesets/${r.id}/test`))}>Run test harness</Button>}
-                    {r.status === 'DRAFT' && <Button variant="primary" disabled={!r.testReport} onClick={() => act(`Submit ${r.version} for approval?`, 'Another credit-risk user must approve it.', 'Submit', () => post(`/rulesets/${r.id}/submit`))}>Submit for approval</Button>}
+                    {r.status === 'DRAFT' && mine && <Button onClick={() => act(`Test ${r.version}?`, 'Replays every stored decision with these thresholds and shows what would change. Nothing is changed.', 'Run test', () => post(`/rulesets/${r.id}/test`))}>Run test harness</Button>}
+                    {r.status === 'DRAFT' && mine && <Button variant="primary" disabled={!r.testReport} onClick={() => act(`Submit ${r.version} for approval?`, 'Another credit-risk user must approve it.', 'Submit', () => post(`/rulesets/${r.id}/submit`))}>Submit for approval</Button>}
                     {r.status === 'PENDING_APPROVAL' && !mine && <Button onClick={() => act(`Approve ${r.version} into shadow?`, 'It runs alongside the live ruleset on every new decision and records what it would have decided, without acting.', 'Approve to shadow', () => post(`/rulesets/${r.id}/approve`, { mode: 'SHADOW' }))}>Approve to shadow</Button>}
-                    {(r.status === 'PENDING_APPROVAL' || r.status === 'SHADOW') && !mine && <Button variant="primary" onClick={() => act(`Make ${r.version} live?`, 'New applications use it from now on. Applications already created keep their version.', 'Make live', () => post(`/rulesets/${r.id}/approve`, { mode: 'LIVE' }))}>Make live</Button>}
-                    {['DRAFT', 'PENDING_APPROVAL', 'SHADOW'].includes(r.status) && <Button variant="danger" onClick={() => act(`Reject ${r.version}?`, 'It can no longer be published.', 'Reject', () => post(`/rulesets/${r.id}/reject`))}>Reject</Button>}
+                    {(r.status === 'PENDING_APPROVAL' || (r.status === 'SHADOW' && r.approvedBy?.id !== me?.id)) && !mine && <Button variant="primary" onClick={() => act(`Make ${r.version} live?`, 'New applications use it from now on. Applications already created keep their version.', 'Make live', () => post(`/rulesets/${r.id}/approve`, { mode: 'LIVE' }))}>Make live</Button>}
+                    {((r.status === 'DRAFT' && mine) || (['PENDING_APPROVAL', 'SHADOW'].includes(r.status) && !mine)) && <Button variant="danger" onClick={() => act(`Reject ${r.version}?`, 'It can no longer be published.', 'Reject', () => post(`/rulesets/${r.id}/reject`))}>Reject</Button>}
                     {mine && ['PENDING_APPROVAL', 'SHADOW'].includes(r.status) && <span className="text-xs">You drafted this; another credit-risk user must approve it.</span>}
+                    {!mine && r.status === 'SHADOW' && r.approvedBy?.id === me?.id && <span className="text-xs">You approved the shadow run; a different credit-risk user must make it live.</span>}
                   </div>
                 </div>
               </Card>

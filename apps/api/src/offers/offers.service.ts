@@ -58,6 +58,11 @@ export class OffersService {
         if (existing) return { application: locked, offer: existing, replayed: true };
         throw new ConflictException(`Case is ${locked?.status}; only an approved case can be offered`);
       }
+      // Terms are re-derived under the lock: the signature must cover exactly what will be stored.
+      const tLocked = await approvedTerms(m, { ...app, status: locked.status });
+      if (disclosureHash(id, disclose(tLocked.principalCentavos, tLocked.tenorMonths, await decidedRateBps(m, id))) !== hash) {
+        throw new ConflictException('The approved terms changed while the offer was being signed; send it again');
+      }
       const offer = await m.save(Offer, m.create(Offer, {
         applicationId: id, ...d, documentHash: hash, envelopeId: sig.envelopeId, signedAt: new Date(sig.signedAt), sentBy: { id: user.id } as User,
       }));

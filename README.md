@@ -40,7 +40,7 @@ Open http://localhost:3000, pick a seeded user (demo sign-in, no passwords).
    referred `INCOME_MISMATCH`. Review continues as in F2.
 8. **F8 rule change** – Celia Ortiz (credit risk): *Rules and kill switch* → draft with auto-approve from 760, *Run test
    harness* (shows which past decisions change), *Submit*. Rafael Gomez: *Approve to shadow* (new decisions show the
-   shadow outcome), then *Make live*; drafts created earlier keep ruleset-v1. *Pause automation* sends every new case
+   shadow outcome). Hannah Lopez (a third user): *Make live*; drafts created earlier keep ruleset-v1. *Pause automation* sends every new case
    to manual review.
 
 ## Tests
@@ -57,6 +57,7 @@ Integration tests boot the real Nest app over HTTP against a throwaway PostgreSQ
 | Create / submit | `POST /applications`, `POST /applications/:id/submit` | Loan or branch officer |
 | Recommend | `POST /applications/:id/recommend` | Loan officer |
 | Information request | `POST /applications/:id/information/request`, `/information/receive` | Loan officer |
+| Withdraw | `POST /applications/:id/withdraw` `{ reason }` (draft, referred, waiting for documents) | Loan officer; branch officer for drafts |
 | Payslip and income (F3) | `POST /applications/:id/documents/payslip`, `/verified-income` | Loan or branch officer |
 | Rules and kill switch (F8) | `GET/POST /rulesets`, `/rulesets/:id/test`, `/submit`, `/approve`, `/reject`, `/shadow-report`, `POST /products/:id/kill-switch`, `GET /config-events` | Credit risk |
 | AML escalations | `GET /compliance/escalations`, `POST /compliance/escalations/:id/review` | Compliance |

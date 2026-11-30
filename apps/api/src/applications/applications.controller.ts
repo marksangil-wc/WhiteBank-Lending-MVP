@@ -1,11 +1,16 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Req } from '@nestjs/common';
-import { Matches } from 'class-validator';
+import { IsNotEmpty, IsString, Matches, MaxLength } from 'class-validator';
+import { Transform } from 'class-transformer';
 import { Roles } from '../auth/roles.decorator';
 import type { AuthUser } from '../auth/auth.guard';
 import { ApplicationsService } from './applications.service';
 import { CreateApplicationDto } from './dto';
 
 type Req = { user: AuthUser };
+class WithdrawDto {
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString() @IsNotEmpty({ message: 'a reason is required' }) @MaxLength(500) reason!: string;
+}
 class ConfirmIncomeDto { @Matches(/^[1-9]\d{0,14}$/, { message: 'monthlyIncomeCentavos must be a positive whole number of centavos' }) monthlyIncomeCentavos!: string }
 
 @Controller('applications')
@@ -19,6 +24,9 @@ export class ApplicationsController {
 
   @Roles('LOAN_OFFICER', 'BRANCH_OFFICER') @Post(':id/submit')
   submit(@Param('id', ParseUUIDPipe) id: string, @Req() r: Req) { return this.svc.submit(id, r.user); }
+
+  @Roles('LOAN_OFFICER', 'BRANCH_OFFICER') @Post(':id/withdraw')
+  withdraw(@Param('id', ParseUUIDPipe) id: string, @Body() dto: WithdrawDto, @Req() r: Req) { return this.svc.withdraw(id, dto.reason, r.user); }
 
   @Roles('LOAN_OFFICER', 'BRANCH_OFFICER') @Post(':id/documents/payslip')
   scanPayslip(@Param('id', ParseUUIDPipe) id: string, @Req() r: Req) { return this.svc.scanPayslip(id, r.user); }

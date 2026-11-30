@@ -11,6 +11,7 @@ export const TRANSITIONS: Record<string, { to: ApplicationStatus[]; by: Array<Ro
   'SUBMITTED>REFERRED': { to: ['REFERRED'], by: ['SYSTEM'] },
   'REFERRED>INFO_REQUESTED': { to: ['INFO_REQUESTED'], by: ['LOAN_OFFICER'] },
   'INFO_REQUESTED>REFERRED': { to: ['REFERRED'], by: ['LOAN_OFFICER'] },
+  'INFO_REQUESTED>WITHDRAWN': { to: ['WITHDRAWN'], by: ['LOAN_OFFICER'] }, // borrower never sent the documents
   'REFERRED>RECOMMENDED': { to: ['RECOMMENDED'], by: ['LOAN_OFFICER'] },
   'AUTO_DECLINED>RECOMMENDED': { to: ['RECOMMENDED'], by: ['LOAN_OFFICER'] }, // override, needs a reason
   'REFERRED>WITHDRAWN': { to: ['WITHDRAWN'], by: ['LOAN_OFFICER'] },

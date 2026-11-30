@@ -47,6 +47,28 @@ describe('Branch-assisted application with income mismatch — PRD F3 (integrati
     expect(d.body.activity.map((e: { action: string }) => e.action).slice(0, 4)).toEqual(['APPLICATION_CREATED', 'PAYSLIP_SCANNED', 'INCOME_VERIFIED', 'APPLICATION_SUBMITTED']);
   });
 
+  it('regression: confirmed income cannot exceed the payslip, and a lower figure does not hide the mismatch', async () => {
+    const draft = await lizaDraft();
+    await http().post(`/applications/${draft.id}/documents/payslip`).set(as(branch)).expect(201);
+    const r = await http().post(`/applications/${draft.id}/verified-income`).set(as(branch)).send({ monthlyIncomeCentavos: PHP(70_000) }).expect(400);
+    expect(r.body.message).toMatch(/cannot exceed the payslip reading of ₱58,000.00/);
+    await http().post(`/applications/${draft.id}/verified-income`).set(as(branch)).send({ monthlyIncomeCentavos: PHP(55_000) }).expect(201);
+    const s = await http().post(`/applications/${draft.id}/submit`).set(as(branch)).expect(201);
+    expect(s.body.decision.inputs).toMatchObject({ payslipIncomeCentavos: PHP(58_000), verifiedIncomeCentavos: PHP(55_000) });
+    expect(s.body.decision.reasonCodes.map((c: { code: string }) => c.code)).toContain('INCOME_MISMATCH');
+  });
+
+  it('regression: re-scanning clears the confirmed income, which must be confirmed again', async () => {
+    const draft = await lizaDraft();
+    await http().post(`/applications/${draft.id}/documents/payslip`).set(as(branch)).expect(201);
+    await http().post(`/applications/${draft.id}/verified-income`).set(as(branch)).send({ monthlyIncomeCentavos: PHP(58_000) }).expect(201);
+    await http().post(`/applications/${draft.id}/documents/payslip`).set(as(branch)).expect(201);
+    await http().post(`/applications/${draft.id}/submit`).set(as(branch)).expect(409);
+    const d = await http().get(`/applications/${draft.id}`).set(as(branch));
+    expect(d.body.application.verifiedIncomeCentavos).toBeNull();
+    expect(d.body.activity.at(-1)).toMatchObject({ action: 'PAYSLIP_SCANNED', payload: { clearedConfirmedIncome: true } });
+  });
+
   it('OCR outage: nothing is stored and the scan can be retried', async () => {
     const draft = await lizaDraft();
     h.sim.set('ocr', 'outage');

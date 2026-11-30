@@ -19,7 +19,7 @@ export default function NewApplication() {
 
   useEffect(() => {
     api<Applicant[]>('/applicants').then(setApplicants).catch((e) => setServerError(e.message));
-    api<Product[]>('/products').then((p) => setProduct(p[0])).catch((e) => setServerError(e.message));
+    api<Product[]>('/products').then((p) => setProduct(p.find((x) => x.code === 'PL-STD') ?? p[0])).catch((e) => setServerError(e.message));
   }, []);
 
   async function save(submit: boolean) {
@@ -31,7 +31,14 @@ export default function NewApplication() {
       const app = await api<Application>('/applications', { method: 'POST', body: JSON.stringify({
         applicantId: f.applicantId, productId: product.id, amountCentavos: pesosToCentavos(f.amount), tenorMonths: Number(f.tenor), purpose: f.purpose, consent: f.consent,
       }) });
-      if (submit) await api(`/applications/${app.id}/submit`, { method: 'POST' });
+      if (submit) {
+        try { await api(`/applications/${app.id}/submit`, { method: 'POST' }); }
+        catch (err) {
+          // The draft exists: open it (with the error) instead of letting a retry create a second application.
+          router.push(`/applications/${app.id}?submitError=${encodeURIComponent((err as Error).message)}`);
+          return;
+        }
+      }
       router.push(`/applications/${app.id}`);
     } catch (err) { setServerError((err as Error).message); setBusy(false); }
   }

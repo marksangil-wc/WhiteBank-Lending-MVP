@@ -84,16 +84,23 @@ export class ApplicationsService {
         bureau: 'unavailable' in bureau ? bureau : { bureauScore: bureau.bureauScore, tradelines: bureau.tradelines, existingDefault: bureau.existingDefault, monthlyDebtCentavos: bureau.monthlyDebtCentavos },
         aml: 'unavailable' in aml ? aml : { sanctionsHit: aml.sanctionsHit, watchlist: aml.watchlist },
         verifiedIncomeCentavos: pre.verifiedIncomeCentavos,
+        payslipIncomeCentavos: scanned?.extraction.monthlyIncomeCentavos ?? null,
         automationPaused: (await m.findOneByOrFail(LoanProduct, { id: pre.product.id })).automationPaused,
         ruleset: await this.rulesets.byVersion(pre.rulesetVersion, m),
       };
       const result = decide(inputs);
-      // Shadow ruleset (PRD F8): computed on the same inputs and stored, never acted on.
+      // Shadow ruleset (PRD F8): compared with the current LIVE ruleset on the same inputs, with automation on,
+      // so the kill switch and older pinned versions don't distort agreement. Stored, never acted on.
       const shadowParams = await this.rulesets.shadow(m);
-      const shadowResult = shadowParams && shadowParams.version !== inputs.ruleset!.version ? decide(inputs, shadowParams) : null;
+      const unpaused = { ...inputs, automationPaused: false };
+      const shadowResult = shadowParams ? decide(unpaused, shadowParams) : null;
+      const baseline = shadowParams ? decide(unpaused, await this.rulesets.live(m)) : null;
       const record = await m.save(DecisionRecord, m.create(DecisionRecord, {
         application: { id } as Application, inputs: inputs as unknown as Record<string, unknown>, ...result,
-        shadow: shadowResult ? { version: shadowResult.rulesetVersion, outcome: shadowResult.outcome, score: shadowResult.score, reasonCodes: shadowResult.reasonCodes.map((r) => r.code) } : null,
+        shadow: shadowResult && baseline ? {
+          version: shadowResult.rulesetVersion, outcome: shadowResult.outcome, score: shadowResult.score, reasonCodes: shadowResult.reasonCodes.map((r) => r.code),
+          baselineVersion: baseline.rulesetVersion, baselineOutcome: baseline.outcome,
+        } : null,
       }));
       if (result.outcome === 'REFER') app.referredAt = new Date();
       await this.workflow.transition(m, app, OUTCOME_STATUS[result.outcome], 'SYSTEM', 'AUTOMATED_DECISION', {
@@ -123,8 +130,14 @@ export class ApplicationsService {
     const live = await this.rulesets.byVersion(app.rulesetVersion);
     const mismatch = declared.isZero() || new Decimal(extraction.monthlyIncomeCentavos).minus(declared).abs().div(declared).gt(new Decimal(live.incomeMismatchBps).div(10000));
     return this.ds.transaction(async (m) => {
+      const locked = await m.findOne(Application, { where: { id }, lock: { mode: 'pessimistic_write' }, loadEagerRelations: false });
+      if (!locked || locked.status !== 'DRAFT') throw new ConflictException(`Case is ${locked?.status}; documents are captured on drafts`);
+      // A new payslip replaces the evidence, so any income confirmed against the old one must be confirmed again.
+      const hadConfirmed = !!locked.verifiedIncomeCentavos;
+      locked.verifiedIncomeCentavos = null;
+      await m.save(Application, locked);
       const row = await m.save(DocumentExtraction, m.create(DocumentExtraction, { applicationId: id, documentType: 'PAYSLIP', extraction, mismatch, capturedBy: { id: user.id } as User }));
-      await this.workflow.log(m, id, user, 'PAYSLIP_SCANNED', 'DRAFT', 'DRAFT', { extractedIncomeCentavos: extraction.monthlyIncomeCentavos, mismatch, source: extraction.source });
+      await this.workflow.log(m, id, user, 'PAYSLIP_SCANNED', 'DRAFT', 'DRAFT', { extractedIncomeCentavos: extraction.monthlyIncomeCentavos, mismatch, source: extraction.source, clearedConfirmedIncome: hadConfirmed });
       return row;
     });
   }
@@ -135,10 +148,26 @@ export class ApplicationsService {
     return this.ds.transaction(async (m) => {
       const app = await m.findOne(Application, { where: { id }, lock: { mode: 'pessimistic_write' }, loadEagerRelations: false });
       if (!app || app.status !== 'DRAFT') throw new ConflictException(`Case is ${app?.status}; income is confirmed on drafts`);
-      if (!(await m.count(DocumentExtraction, { where: { applicationId: id } }))) throw new ConflictException('Scan a payslip before confirming income');
+      const latest = await m.findOne(DocumentExtraction, { where: { applicationId: id }, order: { createdAt: 'DESC' } });
+      if (!latest) throw new ConflictException('Scan a payslip before confirming income');
+      // Staff can correct the OCR reading downwards, never above it: a typed figure must not inflate income for DTI.
+      if (BigInt(monthlyIncomeCentavos) > BigInt(latest.extraction.monthlyIncomeCentavos)) {
+        throw new BadRequestException(`Verified income cannot exceed the payslip reading of ₱${peso(latest.extraction.monthlyIncomeCentavos)}`);
+      }
       app.verifiedIncomeCentavos = monthlyIncomeCentavos;
       await m.save(Application, app);
       await this.workflow.log(m, id, user, 'INCOME_VERIFIED', 'DRAFT', 'DRAFT', { verifiedIncomeCentavos: monthlyIncomeCentavos });
+      return app;
+    });
+  }
+
+  /** Withdraws a case that has not been approved (PRD WF-012): a draft, or a referral the borrower abandoned. */
+  async withdraw(id: string, reason: string, user: AuthUser) {
+    await this.getVisible(id, user);
+    return this.ds.transaction(async (m) => {
+      const app = await m.findOne(Application, { where: { id }, lock: { mode: 'pessimistic_write' }, loadEagerRelations: false });
+      if (!app) throw new NotFoundException('Case not found');
+      await this.workflow.transition(m, app, 'WITHDRAWN', user, 'APPLICATION_WITHDRAWN', { reason });
       return app;
     });
   }
@@ -196,7 +225,10 @@ export function validateAgainstProduct(p: LoanProduct, amount: bigint, tenor: nu
   if (errors.length) throw new BadRequestException(errors);
 }
 
-function peso(c: string) { return (BigInt(c) / 100n).toLocaleString('en-PH'); }
+function peso(c: string) {
+  const v = BigInt(c);
+  return `${(v / 100n).toLocaleString('en-PH')}.${(v % 100n).toString().padStart(2, '0')}`;
+}
 
 function unavailable(e: unknown): { unavailable: string } {
   if (e instanceof ProviderUnavailableError) return { unavailable: e.mode };

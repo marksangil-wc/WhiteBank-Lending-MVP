@@ -38,7 +38,7 @@ recorded by staff and a simulated provider instead,
 documents and OCR (DOC, INT-008), collateral and secured loans (COL), collections (CLX), reporting (RPT),
 notifications (NTF), product configurator UI and versioned maker-checker config (PC, P1), multi-tenancy,
 real SSO/MFA, AI/ML scoring beyond a points scorecard (AIS), champion/challenger, staged disbursement,
-withdrawal and expiry (WF-012, the statuses exist but no endpoint), a separate KYC check (only sanctions screening).
+expiry (WF-012; withdrawal is implemented), a separate KYC check (only sanctions screening).
 From the PRD flows: F1, F2, F3, F6 and F8 are implemented; F4 (email/file intake with OCR), F5 (secured home loan
 through committee) and F7 (collections and restructuring) are deferred: they need intake batching, collateral and
 committee voting, and loan servicing, all outside a personal-loan application-to-booking slice. F3 has no pre-fill
@@ -57,7 +57,7 @@ from core (applicants are seeded core customers) and F8 changes policy threshold
 | A7 | **Demo sign-in** (pick a seeded user, no password) is acceptable for a challenge MVP; the PRD reuses WhiteBank backoffice SSO in production. |
 | A8 | **Borrower actions by staff**: with no borrower app in scope, the officer records consent at capture and sends the offer; the simulated e-signature provider signs on the borrower's behalf. The signature is bound to a SHA-256 of the exact disclosure. |
 | A9 | **Review SLA** is 24 hours from referral (the PRD's "1 business day" without a holiday calendar); it keeps running while documents are awaited. Breaches are shown, not enforced. |
-| A10 | **Assisted applications**: the payslip is the source of verified income; a gap above the ruleset's mismatch threshold (10%) refers. Staff must confirm a figure before submit once a payslip is scanned. |
+| A10 | **Assisted applications**: the income-mismatch rule compares *declared* income with what OCR read from the payslip, never with a typed figure. Staff confirm a verified figure (used for DTI) that may correct the OCR downwards but never exceed it; a re-scan clears it. |
 
 ---
 
@@ -194,7 +194,7 @@ state) and writes an `ActivityEvent` with actor, from, to, time and payload in t
 | Concurrency | `SELECT … FOR UPDATE` on the case row + status re-check + unique constraints | concurrent submit, approve, confirm tests |
 | Escalated cases | only an approver whose limit covers the amount may decide (approve **or** decline) | `review.int.spec.ts` |
 | Compliance | read-only role: sees all cases, no route lets it act on one; only it can list/review escalations; sanctions and age declines are read-only for lending staff | `compliance.int.spec.ts` |
-| Rule changes | `RulesetsService.approve`: the drafter cannot approve (403); a draft must be tested before submit; one LIVE and at most one SHADOW; every change in `config_events` | `rulesets.int.spec.ts`, `validate-params.spec.ts` |
+| Rule changes | `RulesetsService`: only the drafter tests/submits/withdraws a draft; the drafter cannot approve or reject it once submitted; the shadow approver cannot also make it live (so going live takes three people); a partial unique index allows one LIVE and one SHADOW even under concurrent approvals; shadow and test harness compare thresholds with automation on; every change in `config_events` | `rulesets.int.spec.ts`, `validate-params.spec.ts` |
 | Applicant data | `GET /applicants` loan officers only, picker fields only | `security.int.spec.ts` |
 | Abuse and exposure | helmet headers; rate limit (sign-in 20/min); Swagger off in production; DB bound to localhost; `pnpm audit` clean | `security.int.spec.ts` |
 | Demo-only features | passwordless sign-in and `PUT /simulation` (ops only) exist only while `DEMO_MODE` is not `false` | `security.int.spec.ts` |
@@ -278,7 +278,7 @@ tenure, DTI and file depth); scorecard *points* are still code (`scorecard-v2`),
 
 ## Appendix: how to verify
 
-- `pnpm test`: 161 API tests (unit + integration against a real embedded PostgreSQL) and 18 web tests.
+- `pnpm test`: 170 API tests (unit + integration against a real embedded PostgreSQL) and 18 web tests.
 - F1 as in the PRD: Maria, ₱150,000 / 24 months → score 742 (A), auto-approved → offer ₱7,930.66/month signed →
   checklist passes → booked by two operations users → ₱150,000 disbursed; reconciliation all passing.
 - Rule-to-test map: section 5. Demo script: `README.md`.

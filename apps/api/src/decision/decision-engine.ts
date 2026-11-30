@@ -34,8 +34,10 @@ export interface DecisionInputs {
   autoApproveLimitCentavos: string;
   bureau: { bureauScore: number; tradelines: number; existingDefault: boolean; monthlyDebtCentavos: string } | { unavailable: string };
   aml: { sanctionsHit: boolean; watchlist: string[] } | { unavailable: string };
-  /** Income confirmed by staff from a payslip (PRD F3). When present, DTI uses it and a gap to declared income refers. */
+  /** Income staff confirmed from the payslip (PRD F3); DTI uses it. It can't exceed the payslip reading. */
   verifiedIncomeCentavos?: string | null;
+  /** What OCR read from the payslip. The income-mismatch rule compares this (not the typed figure) with declared income. */
+  payslipIncomeCentavos?: string | null;
   /** Product kill switch (PRD F8): every case goes to manual review, except hard policy declines. */
   automationPaused?: boolean;
   /** The ruleset the decision ran with, so it can be reproduced after thresholds change. */
@@ -127,9 +129,12 @@ function evaluate(input: DecisionInputs, params: RulesetParams): DecisionResult 
 
   const declared = new Decimal(input.monthlyIncomeCentavos);
   const verified = input.verifiedIncomeCentavos ? new Decimal(input.verifiedIncomeCentavos) : null;
-  const income = verified ?? declared;
-  if (verified) {
-    const gap = declared.isZero() ? new Decimal(1) : verified.minus(declared).abs().div(declared);
+  const payslip = input.payslipIncomeCentavos ? new Decimal(input.payslipIncomeCentavos) : null;
+  const income = verified ?? payslip ?? declared;
+  // Records from before payslipIncomeCentavos existed compared the verified figure; keep that so they reproduce.
+  const evidence = payslip ?? verified;
+  if (evidence) {
+    const gap = declared.isZero() ? new Decimal(1) : evidence.minus(declared).abs().div(declared);
     const mismatch = gap.gt(new Decimal(params.incomeMismatchBps).div(10000));
     rules.push({ code: 'INCOME', name: 'Declared income matches payslip', outcome: mismatch ? 'REFER' : 'PASS', detail: `Payslip differs by ${gap.mul(100).toDecimalPlaces(1, Decimal.ROUND_UP).toFixed(1)}%` });
     if (mismatch) referrals.push('INCOME_MISMATCH');

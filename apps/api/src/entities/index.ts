@@ -89,7 +89,11 @@ export class DecisionRecord {
   @Column({ type: 'varchar' }) outcome!: 'AUTO_APPROVE' | 'REFER' | 'AUTO_DECLINE';
   @Column({ type: 'jsonb' }) reasonCodes!: Array<{ code: string; text: string }>;
   /** Outcome the shadow ruleset would have produced (PRD F8); never affects the case. */
-  @Column({ type: 'jsonb', nullable: true }) shadow!: { version: string; outcome: string; score: number | null; reasonCodes: string[] } | null;
+  /**
+   * Outcome the shadow ruleset would have produced, and the live ruleset's outcome on the same inputs
+   * (both with automation on), so the agreement report compares thresholds only.
+   */
+  @Column({ type: 'jsonb', nullable: true }) shadow!: { version: string; outcome: string; score: number | null; reasonCodes: string[]; baselineVersion?: string; baselineOutcome?: string } | null;
   @CreateDateColumn() createdAt!: Date;
 }
 
@@ -185,11 +189,13 @@ export class DocumentExtraction {
 
 /** Versioned policy thresholds with maker-checker publishing (PRD F8, P1). */
 @Entity('rulesets')
+// The database itself guarantees one LIVE and at most one SHADOW ruleset, even under concurrent approvals.
+@Index('UQ_rulesets_one_active_per_status', ['status'], { unique: true, where: `"status" IN ('LIVE', 'SHADOW')` })
 export class Ruleset {
   @PrimaryGeneratedColumn('uuid') id!: string;
   @Column({ unique: true }) version!: string;
   @Column({ type: 'jsonb' }) params!: RulesetParams;
-  @Index() @Column({ type: 'varchar' }) status!: 'DRAFT' | 'PENDING_APPROVAL' | 'SHADOW' | 'LIVE' | 'RETIRED' | 'REJECTED';
+  @Column({ type: 'varchar' }) status!: 'DRAFT' | 'PENDING_APPROVAL' | 'SHADOW' | 'LIVE' | 'RETIRED' | 'REJECTED';
   @Column({ type: 'text', default: '' }) notes!: string;
   @Column({ type: 'jsonb', nullable: true }) testReport!: Record<string, unknown> | null;
   @ManyToOne(() => User, { nullable: true, eager: true }) @JoinColumn() createdBy!: User | null;

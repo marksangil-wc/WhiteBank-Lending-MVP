@@ -84,7 +84,7 @@ export function Shell({ children }: { children: ReactNode }) {
           <div className="topr">
             <span className="envsim" title="Bureau, KYC/AML, core banking and disbursement are simulated">DEMO · SIMULATED</span>
             <div style={{ position: 'relative' }} ref={popRef}>
-              <button className="role" onClick={() => setRoleOpen(!roleOpen)} aria-haspopup="menu" aria-expanded={roleOpen}>
+              <button className="role" onClick={() => setRoleOpen(!roleOpen)} aria-label={`Switch demo user (signed in as ${user.name}, ${ROLE_LABEL[user.role]})`} aria-haspopup="menu" aria-expanded={roleOpen}>
                 <span className="avd" aria-hidden>{initials(user.name)}</span><span className="rt">{ROLE_LABEL[user.role]}</span><Ico name="chev" />
               </button>
               {roleOpen && (

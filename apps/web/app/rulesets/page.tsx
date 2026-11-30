@@ -68,7 +68,7 @@ export default function Rulesets() {
 
   return (
     <Shell>
-      <PageHeader eyebrow="Configuration" title="Rules and kill switch"
+      <PageHeader eyebrow="Configuration" title="Decisioning rules"
         description="Policy thresholds are versioned. A change is drafted, tested against past decisions, approved by a second credit-risk user, optionally run in shadow, then made live. Applications keep the version that was live when they were created." />
       {msg && <div className="mb-3"><Alert tone={msg.tone}>{msg.text}</Alert></div>}
       <div className="grid g4 mb-4 gap-3">

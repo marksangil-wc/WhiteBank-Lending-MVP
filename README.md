@@ -93,7 +93,7 @@ Integration tests boot the real Nest app over HTTP against a throwaway PostgreSQ
 | Information request | `POST /applications/:id/information/request`, `/information/receive` | Loan officer |
 | Withdraw | `POST /applications/:id/withdraw` `{ reason }` (draft, referred, waiting for documents) | Loan officer; branch officer for drafts |
 | Payslip and income (F3) | `POST /applications/:id/documents/payslip`, `/verified-income` | Loan or branch officer |
-| Rules and kill switch (F8) | `GET/POST /rulesets`, `/rulesets/:id/test`, `/submit`, `/approve`, `/reject`, `/shadow-report`, `POST /products/:id/kill-switch`, `GET /config-events` | Credit risk |
+| Decisioning rules and kill switch (F8) | `GET/POST /rulesets`, `/rulesets/:id/test`, `/submit`, `/approve`, `/reject`, `/shadow-report`, `POST /products/:id/kill-switch`, `GET /config-events` | Credit risk |
 | File intake (F4) | `POST/GET /intake/batches`, `GET /intake/batches/:id`, `POST /applications/:id/consent` | Loan or branch officer |
 | Collateral and committee (F5) | `GET/POST /applications/:id/collateral`, `/collateral/appraisal`, `/collateral/lien`, `/collateral/insurance`, `GET /committee`, `POST /committee/refer`, `/committee/vote` | Officer (collateral), ops (lien/insurance), approvers (committee) |
 | Collections (F7) | `/collections/run-delinquency`, `/run-reminders`, `/collections/cases[/:id]`, `/actions`, `/restructure` (+`approve`/`reject`), `/write-off` (+`approve`/`reject`, `/recoveries`), `/collections/demo/*` (ops, demo mode) | Collector, officer, approver, ops |

@@ -1,0 +1,109 @@
+import { decide, DecisionInputs, ageOn, gradeFor, RULESET_VERSION } from './decision-engine';
+
+const PHP = (n: number) => String(n * 100);
+const base = (over: Partial<DecisionInputs> = {}): DecisionInputs => ({
+  asOfDate: '2026-11-30',
+  dateOfBirth: '1990-04-12',
+  monthlyIncomeCentavos: PHP(85_000),
+  employmentMonths: 60,
+  amountCentavos: PHP(150_000),
+  tenorMonths: 24,
+  annualRateBps: 2400,
+  autoApproveLimitCentavos: PHP(200_000),
+  bureau: { bureauScore: 742, tradelines: 8, existingDefault: false, monthlyDebtCentavos: PHP(8_000) },
+  aml: { sanctionsHit: false, watchlist: [] },
+  ...over,
+});
+
+describe('decide — outcomes', () => {
+  it('F1 Maria: auto-approves a prime applicant with no reason codes', () => {
+    const r = decide(base());
+    expect(r.outcome).toBe('AUTO_APPROVE');
+    expect(r.score).toBe(782);
+    expect(r.grade).toBe('A');
+    expect(r.reasonCodes).toEqual([]);
+    expect(r.rulesetVersion).toBe(RULESET_VERSION);
+  });
+
+  it('F2 Joel: refers a thin file with readable reasons', () => {
+    const r = decide(base({
+      dateOfBirth: '1997-09-03', monthlyIncomeCentavos: PHP(45_000), employmentMonths: 14,
+      amountCentavos: PHP(200_000), tenorMonths: 36,
+      bureau: { bureauScore: 655, tradelines: 1, existingDefault: false, monthlyDebtCentavos: PHP(3_000) },
+    }));
+    expect(r.outcome).toBe('REFER');
+    expect(r.reasonCodes.map((c) => c.code)).toEqual(['THIN_FILE', 'SCORE_IN_REFER_BAND']);
+    r.reasonCodes.forEach((c) => expect(c.text.length).toBeGreaterThan(10));
+  });
+
+  it('F6 Ramon: sanctions hit declines before any score', () => {
+    const r = decide(base({ aml: { sanctionsHit: true, watchlist: ['SIM-OFAC-SDN'] } }));
+    expect(r.outcome).toBe('AUTO_DECLINE');
+    expect(r.score).toBeNull();
+    expect(r.reasonCodes.map((c) => c.code)).toEqual(['SANCTIONS_MATCH']);
+  });
+
+  it('declines when DTI including the new instalment exceeds 40%, even with a high bureau score', () => {
+    const r = decide(base({ bureau: { bureauScore: 820, tradelines: 9, existingDefault: false, monthlyDebtCentavos: PHP(31_000) } }));
+    expect(r.outcome).toBe('AUTO_DECLINE');
+    expect(r.reasonCodes.map((c) => c.code)).toContain('DTI_ABOVE_CAP');
+  });
+
+  it.each([['2006-01-01', 20], ['1960-01-01', 66]])('declines age outside 21–65 (dob %s → %s)', (dob) => {
+    expect(decide(base({ dateOfBirth: dob })).reasonCodes.map((c) => c.code)).toContain('AGE_OUT_OF_RANGE');
+  });
+
+  it('declines an existing default', () => {
+    const r = decide(base({ bureau: { bureauScore: 742, tradelines: 8, existingDefault: true, monthlyDebtCentavos: PHP(8_000) } }));
+    expect(r.outcome).toBe('AUTO_DECLINE');
+    expect(r.reasonCodes.map((c) => c.code)).toEqual(['EXISTING_DEFAULT']);
+  });
+
+  it('declines a score below the refer band', () => {
+    const r = decide(base({ employmentMonths: 6, bureau: { bureauScore: 590, tradelines: 5, existingDefault: false, monthlyDebtCentavos: PHP(8_000) } }));
+    expect(r.outcome).toBe('AUTO_DECLINE');
+    expect(r.reasonCodes.map((c) => c.code)).toEqual(['SCORE_BELOW_CUTOFF']);
+  });
+
+  it('refers a strong applicant whose amount is above the auto-approve limit', () => {
+    const r = decide(base({ monthlyIncomeCentavos: PHP(200_000), amountCentavos: PHP(250_000) }));
+    expect(r.outcome).toBe('REFER');
+    expect(r.reasonCodes.map((c) => c.code)).toEqual(['ABOVE_AUTO_LIMIT']);
+  });
+});
+
+describe('decide — failure handling', () => {
+  it('bureau outage routes to manual review, never a decline', () => {
+    const r = decide(base({ bureau: { unavailable: 'outage' } }));
+    expect(r.outcome).toBe('REFER');
+    expect(r.score).toBeNull();
+    expect(r.reasonCodes.map((c) => c.code)).toEqual(['BUREAU_UNAVAILABLE']);
+  });
+
+  it('AML outage routes to manual review', () => {
+    expect(decide(base({ aml: { unavailable: 'timeout' } })).reasonCodes.map((c) => c.code)).toContain('AML_UNAVAILABLE');
+  });
+
+  it('a policy knockout still declines during a bureau outage', () => {
+    const r = decide(base({ dateOfBirth: '2010-01-01', bureau: { unavailable: 'outage' } }));
+    expect(r.outcome).toBe('AUTO_DECLINE');
+  });
+});
+
+describe('decide — reproducibility', () => {
+  it('returns an identical result for identical stored inputs', () => {
+    const inputs = base();
+    const stored = JSON.parse(JSON.stringify(inputs));
+    expect(decide(stored)).toEqual(decide(inputs));
+  });
+});
+
+describe('helpers', () => {
+  it('computes age on the as-of date, respecting birthdays', () => {
+    expect(ageOn('1990-12-01', '2026-11-30')).toBe(35);
+    expect(ageOn('1990-11-30', '2026-11-30')).toBe(36);
+  });
+  it('maps scores to grades', () => {
+    expect([780, 720, 660, 610, 500].map(gradeFor)).toEqual(['A', 'B', 'C', 'D', 'E']);
+  });
+});
